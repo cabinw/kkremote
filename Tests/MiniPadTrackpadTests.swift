@@ -30,6 +30,78 @@ struct MiniPadTrackpadTests {
         check(m.end([1], at: 5), [])
     }
 
+    static func singleFingerPan() {
+        var m = Machine()
+        check(m.begin([left], at: 1), [])
+        check(m.move(id: left.id, to: CGPoint(x: 33, y: 102), at: 1.1, canPan: true), [])
+        check(m.move(id: left.id, to: CGPoint(x: 43, y: 107), at: 1.2, canPan: true),
+              [.pan(CGPoint(x: 13, y: 7))])
+        // Even a one-point reversal should respond after crossing the initial motion threshold.
+        check(m.move(id: left.id, to: CGPoint(x: 42, y: 106), at: 1.3, canPan: true),
+              [.pan(CGPoint(x: -1, y: -1))])
+        check(m.end([left.id], at: 1.4), [])
+        check(m.move(id: left.id, to: CGPoint(x: 65, y: 90), at: 1.5, canPan: true), [])
+        check(m.begin([left], at: 2), [])
+        check(m.move(id: left.id, to: CGPoint(x: 30, y: 80), at: 2.1, canPan: true),
+              [.pan(CGPoint(x: 0, y: -20))])
+        check(m.cancelAll(), [])
+        check(m.end([left.id], at: 2.3), [])
+    }
+
+    static func panningAvailabilityChanges() {
+        var m = Machine()
+        check(m.begin([left], at: 1), [])
+        check(m.move(id: left.id, to: CGPoint(x: 80, y: 120), at: 1.1, canPan: false), [])
+        // A zoom change during contact must not replay movement made at full-window fit.
+        check(m.move(id: left.id, to: CGPoint(x: 80, y: 132), at: 1.2, canPan: true),
+              [.pan(CGPoint(x: 0, y: 12))])
+        check(m.move(id: left.id, to: CGPoint(x: 110, y: 92), at: 1.3, canPan: false), [])
+        check(m.move(id: left.id, to: CGPoint(x: 100, y: 92), at: 1.4, canPan: true),
+              [.pan(CGPoint(x: -10, y: 0))])
+        check(m.end([left.id], at: 1.5, cancelled: true), [])
+    }
+
+    static func zoomHandsOffToPan() {
+        for remainsZoomed in [true, false] {
+            var m = Machine()
+            check(m.begin([right], at: 1), [])
+            check(m.begin([left], at: 1.3), [])
+            // Moving up from 1× zooms in, moving down from 2× returns to fit.
+            let endY: CGFloat = remainsZoomed ? -40 : 240
+            let factor: CGFloat = remainsZoomed ? 2 : 0.5
+            check(m.move(id: left.id, to: CGPoint(x: 32, y: endY), at: 1.4, canPan: !remainsZoomed),
+                  [.zoom(factor)])
+            check(m.end([right.id], at: 1.5), [])
+            check(m.move(id: left.id, to: CGPoint(x: 35, y: endY + 2), at: 1.6, canPan: remainsZoomed), [])
+            check(m.move(id: left.id, to: CGPoint(x: 47, y: endY - 8), at: 1.7, canPan: remainsZoomed),
+                  remainsZoomed ? [.pan(CGPoint(x: 15, y: -8))] : [])
+            check(m.end([left.id], at: 1.8), [])
+        }
+    }
+
+    static func panHandsOffToScroll() {
+        var m = Machine()
+        check(m.begin([left], at: 1), [])
+        check(m.move(id: left.id, to: CGPoint(x: 42, y: 106), at: 1.02, canPan: true),
+              [.pan(CGPoint(x: 12, y: 6))])
+        // The second finger lands during an established pan and starts the first scroll immediately.
+        check(m.begin([right], at: 1.04), [])
+        check(m.move(id: left.id, to: CGPoint(x: 55, y: 120), at: 1.05, canPan: true), [])
+        for count in 0..<3 {
+            let time = 1.2 + Double(count)
+            if count > 0 { check(m.begin([right], at: time), []) }
+            check(m.move(id: right.id, to: CGPoint(x: 210, y: 86), at: time + 0.1, canPan: true),
+                  [.scroll(CGPoint(x: 10, y: -14))])
+            check(m.end([right.id], at: time + 0.2), [.scrollEnd])
+            check(m.move(id: left.id, to: CGPoint(x: 42 + 10 * count, y: 115), at: time + 0.3, canPan: true), [])
+        }
+        check(m.end([left.id], at: 4), [])
+        check(m.begin([left], at: 5), [])
+        check(m.move(id: left.id, to: CGPoint(x: 16, y: 110), at: 5.1, canPan: true),
+              [.pan(CGPoint(x: -14, y: 10))])
+        check(m.end([left.id], at: 5.2), [])
+    }
+
     static func scrolling() {
         var m = Machine()
         check(m.begin([left], at: 1), [])
@@ -141,7 +213,7 @@ struct MiniPadTrackpadTests {
                 let rightMove = Machine.Movement(id: right.id, position: CGPoint(x: 200, y: 100 + rightY), time: 1.1)
                 let leftMove = Machine.Movement(id: left.id, position: CGPoint(x: 30, y: 100 + leftY), time: 1.1)
                 let updates = reverseUpdates ? [rightMove, leftMove] : [leftMove, rightMove]
-                check(m.move(updates), movingRight ? [.scroll(CGPoint(x: 0, y: 140))] : [.zoom(2)])
+                check(m.move(updates, canPan: true), movingRight ? [.scroll(CGPoint(x: 0, y: 140))] : [.zoom(2)])
                 check(m.end([right.id, left.id], at: 1.2), movingRight ? [.scrollEnd] : [])
             }
         }
@@ -241,6 +313,10 @@ struct MiniPadTrackpadTests {
     static func main() {
         layout()
         tapsAndMovement()
+        singleFingerPan()
+        panningAvailabilityChanges()
+        panHandsOffToScroll()
+        zoomHandsOffToPan()
         scrolling()
         zooming()
         heldLeftRepeatsScroll()

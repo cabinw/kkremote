@@ -38,7 +38,7 @@ struct MiniPadGestureMachine {
     }
 
     enum Action: Equatable {
-        case move(CGPoint), click, scroll(CGPoint), scrollEnd, zoom(CGFloat)
+        case move(CGPoint), pan(CGPoint), click, scroll(CGPoint), scrollEnd, zoom(CGFloat)
         case drag(MiniPadDragPhase, CGPoint)
     }
 
@@ -48,7 +48,7 @@ struct MiniPadGestureMachine {
         let time: TimeInterval
     }
 
-    private enum Mode { case pending, held, choosingDriver, pointer, dragging, scrolling, zooming, suppressed }
+    private enum Mode { case pending, held, choosingDriver, pointer, panning, dragging, scrolling, zooming, suppressed }
     private var mode = Mode.pending
     private var active: Set<Int> = []
     private var anchor: Contact?
@@ -87,11 +87,11 @@ struct MiniPadGestureMachine {
         return releases
     }
 
-    mutating func move(id: Int, to position: CGPoint, at time: TimeInterval) -> [Action] {
-        move([Movement(id: id, position: position, time: time)])
+    mutating func move(id: Int, to position: CGPoint, at time: TimeInterval, canPan: Bool = false) -> [Action] {
+        move([Movement(id: id, position: position, time: time)], canPan: canPan)
     }
 
-    mutating func move(_ movements: [Movement]) -> [Action] {
+    mutating func move(_ movements: [Movement], canPan: Bool = false) -> [Action] {
         guard mode != .suppressed, mode != .held, let first = anchor else { return [] }
         if mode == .choosingDriver, let second = driver {
             // UIKit delivers moved touches as a Set. Compare the whole event before
@@ -114,6 +114,12 @@ struct MiniPadGestureMachine {
               let update = movements.first(where: { $0.id == contact.id }) else { return [] }
         let previous = last
         last = update.position
+        if driver == nil, contact.zone == .auxiliary, !canPan {
+            // While fitted, keep a fresh origin for a later move without losing the anchor.
+            anchor = Contact(id: contact.id, zone: contact.zone, position: last)
+            mode = .pending
+            return []
+        }
         let origin = mode == .pending ? contact.position : previous
         let delta = CGPoint(x: last.x - origin.x, y: last.y - origin.y)
         guard delta != .zero else { return [] }
@@ -122,10 +128,10 @@ struct MiniPadGestureMachine {
                 guard abs(delta.y) > slop else { return [] }
                 mode = .zooming
             } else {
-                // The auxiliary finger alone never consumes the next stroke, even
-                // when the thumb shifts significantly before the other finger lands.
-                guard contact.zone == .primary, hypot(delta.x, delta.y) > slop else { return [] }
-                if driver != nil {
+                guard hypot(delta.x, delta.y) > slop else { return [] }
+                if contact.zone == .auxiliary {
+                    mode = .panning
+                } else if driver != nil {
                     mode = .scrolling
                 } else if update.time - downAt >= hold {
                     mode = .dragging
@@ -137,6 +143,7 @@ struct MiniPadGestureMachine {
         }
         switch mode {
         case .pointer: return [.move(delta)]
+        case .panning: return [.pan(delta)]
         case .dragging: return [.drag(.changed, delta)]
         case .scrolling: return [.scroll(delta)]
         case .zooming:
@@ -156,9 +163,15 @@ struct MiniPadGestureMachine {
             self = Self()
         } else if cancelled || mode == .suppressed {
             mode = .suppressed
+        } else if mode == .zooming, let driver, active.contains(driver.id) {
+            // Lifting the right thumb frees the moving left finger to pan from here.
+            // Its previous travel was zoom input and must not move the picture again.
+            anchor = Contact(id: driver.id, zone: driver.zone, position: last)
+            self.driver = nil
+            mode = .pending
         } else {
-            // Keep the remaining finger quiet until the other panel is touched.
-            // Either finger can become the anchor for the next stroke.
+            // Keep a resting anchor quiet between strokes, including scroll strokes
+            // when the view is magnified. A new finger can use it immediately.
             if let driver, active.contains(driver.id) { anchor = driver }
             driver = nil
             mode = .held
@@ -199,6 +212,8 @@ struct MiniPadTrackpad: UIViewRepresentable {
     let onZoom: (CGFloat) -> Void
     let onDrag: (MiniPadDragPhase, CGPoint) -> Void
     var onScrollEnd: () -> Void = {}
+    var canPan = false
+    var onPan: (CGPoint) -> Void = { _ in }
 
     func makeUIView(context: Context) -> TouchView { TouchView(actions: self) }
     func updateUIView(_ view: TouchView, context: Context) { view.actions = self }
@@ -219,7 +234,7 @@ struct MiniPadTrackpad: UIViewRepresentable {
             isAccessibilityElement = true
             accessibilityIdentifier = "miniPadTrackpad"
             accessibilityLabel = "Split trackpad"
-            accessibilityHint = "Use the right pad to move, tap, or hold and drag. Hold left and slide right to scroll. Hold right and slide left vertically to zoom."
+            accessibilityHint = "Use the right pad to move, tap, or hold and drag. Slide on the left pad to pan a magnified view. Hold left and slide right to scroll. Hold right and slide left vertically to zoom."
             accessibilityTraits = [.allowsDirectInteraction]
             for panel in [auxiliary, primary] {
                 panel.backgroundColor = UIColor(red: 233 / 255, green: 235 / 255, blue: 238 / 255, alpha: 1).cgColor
@@ -271,7 +286,7 @@ struct MiniPadTrackpad: UIViewRepresentable {
             let updates = touches.map {
                 MiniPadGestureMachine.Movement(id: identifier($0), position: $0.location(in: self), time: $0.timestamp)
             }
-            dispatch(machine.move(updates))
+            dispatch(machine.move(updates, canPan: actions.canPan))
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -289,6 +304,7 @@ struct MiniPadTrackpad: UIViewRepresentable {
             for event in events {
                 switch event {
                 case let .move(delta): actions.onMove(delta)
+                case let .pan(delta): actions.onPan(delta)
                 case .click: actions.onClick()
                 case let .scroll(delta): actions.onScroll(delta)
                 case .scrollEnd: actions.onScrollEnd()

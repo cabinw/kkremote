@@ -26,6 +26,10 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private var desktop: RemoteWindow? { model.remoteWindows.first { $0.displayID != nil } }
     private var controllable: Bool { model.canControl && (model.selectedRemoteWindow?.displayID == nil || model.miniPadControlSupported) }
+    private var canPan: Bool {
+        viewport.zoom > 1 && model.running && !model.windowBusy && model.track != nil
+            && model.sample.framesDecoded > 0 && viewport.geometry.isValid
+    }
     private var sourceID: String { model.selectedRemoteWindow?.id ?? "" }
     private var lease: String { model.controlLease ?? "" }
 
@@ -53,7 +57,8 @@ struct MiniPadWorkspace<Video: View>: View {
                     Group {
                         if trackpad {
                             MiniPadTrackpad(onMove: move, onClick: click, onScroll: scroll,
-                                            onZoom: zoom, onDrag: drag, onScrollEnd: model.flushInputScroll)
+                                            onZoom: zoom, onDrag: drag, onScrollEnd: model.flushInputScroll,
+                                            canPan: canPan, onPan: pan)
                                 .padding(.horizontal, min(18, proxy.size.width * 0.027))
                                 .id(lease + sourceID)
                         } else {
@@ -236,6 +241,20 @@ struct MiniPadWorkspace<Video: View>: View {
         let g = viewport.geometry
         guard model.canControl, g.isValid else { return }
         model.queueInputScroll(point: pointer, delta: CGSize(width: delta.x / g.scale, height: delta.y / g.scale))
+    }
+
+    private func pan(_ delta: CGPoint) {
+        guard canPan else { return }
+        let previous = viewport.geometry
+        let pointerOnScreen = previous.displayPoint(for: pointer)
+        viewport.handle(.pan(CGSize(width: delta.x, height: delta.y)))
+
+        // The picture moves underneath the client-side pointer. The next click
+        // still lands where the arrow is visible, even after crossing the desktop.
+        let current = viewport.geometry
+        guard model.canControl, current.contentRect.origin != previous.contentRect.origin else { return }
+        let center = CGPoint(x: current.viewport.width / 2, y: current.viewport.height / 2)
+        cursor = current.sourcePoint(at: pointerOnScreen) ?? current.sourcePoint(at: center)
     }
 
     private func zoom(_ factor: CGFloat) {
