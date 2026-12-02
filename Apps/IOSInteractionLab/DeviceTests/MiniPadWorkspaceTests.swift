@@ -1,7 +1,7 @@
 import XCTest
 
 /// Uses the active display and hinge as reported by the device. Never changes the layout preference
-/// or edits pairing settings. Layout tests run offline. The live test requires a physical Host.
+/// or edits pairing settings. The full transition test uses the existing authenticated physical Host.
 final class MiniPadWorkspaceTests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.cabinw.kkremote.lab")
 
@@ -29,27 +29,79 @@ final class MiniPadWorkspaceTests: XCTestCase {
         return fields
     }
 
-    func testAutomaticLayoutAndInputMode() throws {
+    private var card: XCUIElement { app.buttons["phoneConnect"] }
+    private var settings: XCUIElement { app.buttons["miniPadSettings"] }
+    private var grid: XCUIElement { app.descendants(matching: .any).matching(identifier: "miniPadConnectionGrid").firstMatch }
+
+    func testLaunchShowsCenteredSquareMacCardAndConnectionSettings() {
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.isHittable)
+        XCTAssertEqual(card.frame.width, card.frame.height, accuracy: 2)
+        XCTAssertEqual(card.frame.midX, app.frame.midX, accuracy: 2)
+        XCTAssertLessThan(abs(card.frame.midY - app.frame.midY), app.frame.height * 0.1)
+        XCTAssertTrue(app.staticTexts["Connect to a Mac"].exists)
+        XCTAssertFalse(app.buttons["miniPadKey-q"].exists)
+        XCTAssertFalse(app.buttons["miniPadInputMode"].exists)
+        XCTAssertFalse(grid.exists)
+
+        settings.tap()
+        let navigation = app.navigationBars["Settings"]
+        XCTAssertTrue(navigation.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["Host"].exists)
+        navigation.buttons["Done"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.isHittable)
+        XCTAssertFalse(app.buttons["miniPadInputMode"].exists)
+    }
+
+    #if targetEnvironment(simulator)
+    func testUnreachableReviewMacReturnsToStart() throws {
+        // Use only the reserved .invalid test destination in an isolated simulator build.
+        try XCTSkipUnless(card.label.contains("mini-pad-review.invalid"), "Requires the offline simulator profile")
+        let start = XCTAttachment(screenshot: app.screenshot())
+        start.name = "Mini Pad start"
+        start.lifetime = .keepAlways
+        add(start)
+        card.tap()
+        XCTAssertTrue(grid.waitForExistence(timeout: 5), "The grid should appear while the Mac connection is pending")
+        XCTAssertTrue(app.buttons["miniPadKey-q"].exists)
+        let pending = XCTAttachment(screenshot: app.screenshot())
+        pending.name = "Mini Pad keyboard and connection grid"
+        pending.lifetime = .keepAlways
+        add(pending)
+        XCTAssertFalse(card.exists)
+        XCTAssertTrue(card.waitForExistence(timeout: 38), "A failed connection should return to the start card")
+        XCTAssertFalse(grid.exists)
+        XCTAssertFalse(app.buttons["miniPadKey-q"].exists)
+        XCTAssertEqual(metadata(app.otherElements["viewerState"])["running"] as? Bool, false)
+    }
+    #endif
+
+    private func verifyInputModesAndDockSettings() {
         let mode = app.buttons["miniPadInputMode"]
         let settings = app.buttons["miniPadSettings"]
-        let connect = app.buttons["phoneConnect"]
         let key = app.buttons["miniPadKey-q"]
         let rightmostKey = app.buttons["miniPadKey-p"]
         let space = app.buttons["miniPadKey-Space"]
-        let shortcuts = ["Slash", "Tab", "Copy", "Paste", "Spotlight", "InputSource", "Dictate"].map {
+        let shortcutNames = ["Slash", "Tab", "Copy", "Paste", "Spotlight", "InputSource", "Dictate"]
+        let shortcuts = shortcutNames.map {
             app.buttons["miniPadShortcut-" + $0]
         }
         let trackpad = app.descendants(matching: .any).matching(identifier: "miniPadTrackpad").firstMatch
         XCTAssertTrue(mode.waitForExistence(timeout: 5))
-        XCTAssertTrue(connect.isHittable)
         XCTAssertTrue(key.isHittable)
         XCTAssertTrue(space.isHittable)
         XCTAssertTrue(settings.isHittable)
         XCTAssertFalse(trackpad.exists)
         XCTAssertEqual(mode.label, "Show trackpad")
         var previousRight = app.frame.minX
-        for control in shortcuts {
-            XCTAssertTrue(control.isHittable, "Missing shortcut \(control.identifier)")
+        for (name, control) in zip(shortcutNames, shortcuts) {
+            if !control.exists || !control.isHittable {
+                let available = NSPredicate { _, _ in control.exists && control.isHittable }
+                let wait = XCTNSPredicateExpectation(predicate: available, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 3), .completed,
+                               "Shortcut \(name): exists=\(control.exists) enabled=\(control.exists && control.isEnabled) frame=\(control.exists ? control.frame : .null) app=\(app.frame)")
+            }
             XCTAssertGreaterThanOrEqual(control.frame.minX, previousRight - 1)
             XCTAssertLessThanOrEqual(control.frame.maxY, key.frame.minY + 1)
             previousRight = control.frame.maxX
@@ -58,8 +110,6 @@ final class MiniPadWorkspaceTests: XCTestCase {
         let firstShortcut = shortcuts[0].frame
         let modeFrame = mode.frame
         let settingsFrame = settings.frame
-        let videoButtonFrame = connect.frame
-        XCTAssertLessThan(videoButtonFrame.maxY, firstShortcut.minY)
         XCTAssertGreaterThan(firstShortcut.minY, shell.minY + shell.height * 0.40)
         XCTAssertLessThan(firstShortcut.minY, shell.minY + shell.height * 0.85)
         XCTAssertEqual(key.frame.minX - shell.minX, shell.maxX - rightmostKey.frame.maxX, accuracy: 2)
@@ -78,17 +128,22 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertEqual(trackpad.frame.midX, shell.midX, accuracy: 1)
         XCTAssertGreaterThanOrEqual(trackpad.frame.minY, firstShortcut.maxY - 1)
         XCTAssertLessThanOrEqual(trackpad.frame.maxY, modeFrame.minY + 1)
-        XCTAssertEqual(connect.frame, videoButtonFrame)
         // UIKit exposes the current symbol's optical bounds. Its center stays in the same Dock slot.
         XCTAssertEqual(mode.frame.midX, modeFrame.midX, accuracy: 1)
         XCTAssertEqual(mode.frame.midY, modeFrame.midY, accuracy: 1)
         XCTAssertEqual(settings.frame, settingsFrame)
         XCTAssertEqual(shortcuts[0].frame, firstShortcut)
 
+        settings.tap()
+        let navigation = app.navigationBars["Settings"]
+        XCTAssertTrue(navigation.waitForExistence(timeout: 5))
+        navigation.buttons["Done"].tap()
+        XCTAssertTrue(trackpad.waitForExistence(timeout: 5))
+        XCTAssertEqual(mode.label, "Show keyboard")
+
         mode.tap()
         XCTAssertTrue(key.waitForExistence(timeout: 5))
         XCTAssertFalse(trackpad.exists)
-        XCTAssertEqual(connect.frame, videoButtonFrame)
     }
 
     func testLivePhysicalDesktopAndLease() throws {
@@ -99,30 +154,12 @@ final class MiniPadWorkspaceTests: XCTestCase {
                           "Enable explicitly with the physical desktop Host running")
         let state = app.otherElements["viewerState"]
         try XCTSkipUnless(metadata(state)["hingeFullyOpen"] as? Bool == true, "Unfold the Duo for the live test")
-        let connect = app.buttons["phoneConnect"]
-        XCTAssertTrue(connect.isHittable)
-        connect.tap()
-        // Terminating the client also releases the capture lease if an assertion interrupts the session.
+        XCTAssertTrue(card.isHittable)
+        card.tap()
+        // Termination releases the capture lease if an assertion interrupts the session.
         defer { app.terminate() }
-        let desktop = app.buttons["miniPadDesktop"]
-        XCTAssertTrue(desktop.waitForExistence(timeout: 25), "The Host must advertise its physical main display")
-        XCTAssertEqual(metadata(state)["supported"] as? Bool, true)
-        // The empty desktop area and the confirmation dialog both say “Show Desktop”.
-        // Save the background button's frame before the sheet or popover covers it.
-        let acceptButtons = app.buttons.matching(NSPredicate(format: "label == %@", "Show Desktop"))
-        let background = acceptButtons.firstMatch
-        let backgroundFrame = background.exists ? background.frame : nil
-        desktop.tap()
-        var confirmation: XCUIElement?
-        let dialogReady = NSPredicate { _, _ in
-            confirmation = acceptButtons.allElementsBoundByIndex.first { button in
-                button.isHittable && button.frame != backgroundFrame
-            }
-            return confirmation != nil
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: dialogReady, object: nil)], timeout: 6),
-                       .completed, "Expected the desktop-sharing confirmation dialog")
-        try XCTUnwrap(confirmation).tap()
+        // XCUI can return from tap() after a fast connection has already revealed the desktop.
+        // The offline simulator test observes the grid while its handshake remains pending.
         let ready = NSPredicate { _, _ in
             let snapshot = self.metadata(state)
             return snapshot["isDesktop"] as? Bool == true && snapshot["ready"] as? Bool == true
@@ -131,29 +168,23 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 35),
                        .completed, "Expected fresh decoded/presented desktop frames and an active control lease")
         XCTAssertEqual(metadata(state)["displayFailures"] as? Int, 0)
-        let mode = app.buttons["miniPadInputMode"]
-        mode.tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "miniPadTrackpad").firstMatch.isHittable)
-        // No remote taps or keys. Change only local controls, then disconnect via the settings sheet.
+        let palette = NSPredicate { _, _ in (self.metadata(state)["miniPadPreviewCells"] as? Int ?? 0) > 0 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: palette, object: nil)], timeout: 8),
+                       .completed, "The Host should supply fresh desktop colors on this connection")
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: grid)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 8), .completed,
+                       "The grid must reveal the live desktop after the palette arrives")
+        XCTAssertEqual(metadata(state)["isDesktop"] as? Bool, true)
+        XCTAssertFalse(card.exists)
+        verifyInputModesAndDockSettings()
+        // Change only local controls and disconnect without sending a remote tap or key.
         app.buttons["miniPadSettings"].tap()
         let disconnect = app.buttons["Disconnect"]
         XCTAssertTrue(disconnect.waitForExistence(timeout: 5))
         disconnect.tap()
-        XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
         XCTAssertEqual(metadata(state)["running"] as? Bool, false)
         #endif
     }
 
-    func testSettingsOpensFromDockAndReturnsToTrackpad() {
-        let settings = app.buttons["miniPadSettings"]
-        let mode = app.buttons["miniPadInputMode"]
-        XCTAssertTrue(mode.waitForExistence(timeout: 5))
-        mode.tap()
-        settings.tap()
-        let navigationBar = app.navigationBars["Settings"]
-        XCTAssertTrue(navigationBar.waitForExistence(timeout: 5))
-        navigationBar.buttons["Done"].tap()
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        XCTAssertEqual(mode.label, "Show keyboard")
-    }
 }

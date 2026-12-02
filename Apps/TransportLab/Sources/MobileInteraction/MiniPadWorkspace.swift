@@ -5,10 +5,15 @@ import SwiftUI
 struct MiniPadWorkspace<Video: View>: View {
     @ObservedObject var model: LabModel
     @ObservedObject var viewport: MobileInteractionSession
+    let hostName: String
     let connect: () -> Void
     let settings: () -> Void
     @ViewBuilder let video: () -> Video
 
+    private enum Entrance { case inactive, waitingForCatalog, openingDesktop }
+    @State private var entrance = Entrance.inactive
+    @State private var notice: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var trackpad = false
     @State private var cursor: CGPoint?
     @State private var confirmingDesktop = false
@@ -42,39 +47,61 @@ struct MiniPadWorkspace<Video: View>: View {
             let controls = min(measuredKeyboard[portrait] ?? reference, proxy.size.height * (portrait ? 0.50 : 0.58))
             let toolbar = controls * (52 / 367)
             let dock = controls * (73 / 367)
-            VStack(spacing: 0) {
-                picture.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                    .background {
-                        GeometryReader { area in
-                            Color.clear.onChange(of: area.size, initial: true) { _, size in
-                                model.updateWindowViewport(size, displayScale: Double(displayScale))
+            ZStack {
+                Color.black
+                VStack(spacing: 0) {
+                    picture.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                        .background {
+                            GeometryReader { area in
+                                Color.clear.onChange(of: area.size, initial: true) { _, size in
+                                    model.updateWindowViewport(size, displayScale: Double(displayScale))
+                                }
                             }
                         }
-                    }
-                VStack(spacing: 0) {
-                    MiniPadShortcutRow(onKey: key, onText: text, onDictate: { openDraft(true) })
-                        .frame(height: toolbar)
-                    Group {
-                        if trackpad {
-                            MiniPadTrackpad(onMove: move, onClick: click, onScroll: scroll,
-                                            onZoom: zoom, onDrag: drag, onScrollEnd: model.flushInputScroll,
-                                            canPan: canPan, onPan: pan)
-                                .padding(.horizontal, min(18, proxy.size.width * 0.027))
-                                .id(lease + sourceID)
-                        } else {
-                            MiniPadKeyboard(onKey: key, onText: text,
-                                            onSystemInput: { openDraft(false) }, onDictate: { openDraft(true) })
+                    ZStack {
+                        if model.running {
+                            VStack(spacing: 0) {
+                                MiniPadShortcutRow(onKey: key, onText: text, onDictate: { openDraft(true) })
+                                    .frame(height: toolbar)
+                                    .disabled(entrance != .inactive)
+                                Group {
+                                    if trackpad {
+                                        MiniPadTrackpad(onMove: move, onClick: click, onScroll: scroll,
+                                                        onZoom: zoom, onDrag: drag, onScrollEnd: model.flushInputScroll,
+                                                        canPan: canPan, onPan: pan)
+                                            .padding(.horizontal, min(18, proxy.size.width * 0.027))
+                                            .id(lease + sourceID)
+                                    } else {
+                                        MiniPadKeyboard(onKey: key, onText: text,
+                                                        onSystemInput: { openDraft(false) }, onDictate: { openDraft(true) })
+                                    }
+                                }.frame(height: controls - toolbar - dock)
+                                    .disabled(entrance != .inactive)
+                                dockBar(width: proxy.size.width)
+                                    .padding(.bottom, min(12, dock / 6)).frame(height: dock)
+                            }
+                            .frame(height: controls)
+                            .foregroundStyle(.black)
+                            .background(Color(red: 0.888, green: 0.892, blue: 0.91),
+                                        in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22))
+                            .environment(\.colorScheme, .light)
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                         }
-                    }.frame(height: controls - toolbar - dock)
-                    dockBar(width: proxy.size.width)
-                        .padding(.bottom, min(12, dock / 6)).frame(height: dock)
+                    }
+                    .frame(height: controls)
+                    .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.52), value: model.running)
                 }
-                .frame(height: controls)
-                .foregroundStyle(.black)
-                .background(Color(red: 0.888, green: 0.892, blue: 0.91),
-                            in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22))
-                .environment(\.colorScheme, .light)
+                .accessibilityHidden(!model.running)
+                .allowsHitTesting(model.running)
+
+                if !model.running {
+                    MiniPadStartView(hostName: hostName,
+                                     notice: notice ?? (model.error == nil ? nil : "Couldn’t connect. Check the Mac and try again."),
+                                     connect: openDesktop, settings: settings)
+                        .transition(.opacity.animation(.easeOut(duration: reduceMotion ? 0.1 : 0.22)))
+                }
             }
+            .clipped()
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
                 // Only learn a docked system keyboard from this scene. A floating iPad
                 // keyboard or a hardware-keyboard accessory must not shrink both modes.
@@ -102,47 +129,114 @@ struct MiniPadWorkspace<Video: View>: View {
         } message: {
             Text("Windows and notifications on the main display will be visible here.")
         }
-        .onChange(of: sourceID) { _, _ in cursor = nil; draft = nil }
+        .onChange(of: model.catalogLoading) { _, _ in resolveDesktopRequest() }
+        .onChange(of: desktop?.id) { _, _ in resolveDesktopRequest() }
+        .onChange(of: model.running) { _, running in
+            if !running {
+                entrance = .inactive
+                trackpad = false
+                cursor = nil
+                draft = nil
+            }
+        }
+        .onChange(of: model.windowBusy) { _, busy in
+            if !busy, entrance == .openingDesktop, model.selectedRemoteWindow == nil, model.windowError != nil {
+                entrance = .inactive
+            }
+        }
+        .task(id: entrance) {
+            guard entrance != .inactive else { return }
+            let expected = entrance
+            do { try await Task.sleep(for: .seconds(28)) } catch { return }
+            guard model.running, entrance == expected else { return }
+            notice = expected == .waitingForCatalog ? "The Mac didn’t provide a desktop. Tap to retry." : "The desktop didn’t arrive. Tap to reconnect."
+            entrance = .inactive
+            model.stop()
+        }
+        .onChange(of: sourceID) { old, new in
+            cursor = nil
+            draft = nil
+            if !old.isEmpty && new.isEmpty { entrance = .inactive }
+        }
         .onChange(of: lease) { _, _ in cursor = nil; draft = nil }
         .onChange(of: model.canControl) { _, enabled in if !enabled { draft = nil } }
         .onChange(of: scenePhase) { _, phase in if phase == .background { draft = nil } }
     }
 
-    @ViewBuilder private var picture: some View {
-        if model.track != nil || model.windowBusy {
-            video()
-                .overlay(alignment: .topLeading) {
-                    if trackpad, let cursor, viewport.geometry.isValid {
-                        let p = viewport.geometry.displayPoint(for: cursor)
-                        Image(systemName: "cursorarrow")
-                            .font(.system(size: 19, weight: .bold)).foregroundStyle(.white)
-                            .shadow(color: .black, radius: 1.5)
-                            .position(x: p.x + 6, y: p.y + 8).allowsHitTesting(false)
+    private func openDesktop() {
+        guard !model.running else { return }
+        notice = nil
+        connect()
+        if model.running {
+            entrance = .waitingForCatalog
+            resolveDesktopRequest()
+        }
+    }
+
+    // Only the explicit tap on the desktop card grants this intent. A session
+    // started from Settings or restored after a fold keeps its own source choice.
+    private func resolveDesktopRequest() {
+        guard entrance == .waitingForCatalog, model.running, model.windowSupported,
+              !model.catalogLoading, !model.windowBusy else { return }
+        guard let desktop else {
+            entrance = .inactive
+            return
+        }
+        entrance = .openingDesktop
+        model.selectRemoteWindow(desktop, wantsMiniPadPreview: true)
+    }
+
+    private var liveDesktopReady: Bool {
+        model.running && !model.windowBusy && model.selectedRemoteWindow?.displayID != nil
+            && model.track != nil && model.sample.framesDecoded > 0
+            && model.sample.receiverDetails?.presentations.contains { $0.active && $0.enqueued > 0 } == true
+    }
+
+    private var sourceAspect: CGFloat? {
+        guard let window = model.selectedRemoteWindow ?? desktop, window.heightPoints > 0, window.widthPoints > 0 else { return nil }
+        return CGFloat(window.widthPoints) / CGFloat(window.heightPoints)
+    }
+
+    private var picture: some View {
+        ZStack {
+            Color.black
+            if model.running {
+                if model.selectedRemoteWindow != nil && (model.track != nil || model.windowBusy) {
+                    video()
+                        .overlay(alignment: .topLeading) {
+                            if trackpad, let cursor, viewport.geometry.isValid {
+                                let p = viewport.geometry.displayPoint(for: cursor)
+                                Image(systemName: "cursorarrow")
+                                    .font(.system(size: 19, weight: .bold)).foregroundStyle(.white)
+                                    .shadow(color: .black, radius: 1.5)
+                                    .position(x: p.x + 6, y: p.y + 8).allowsHitTesting(false)
+                            }
+                        }
+                        .allowsHitTesting(entrance == .inactive)
+                        .accessibilityHidden(entrance != .inactive)
+                } else if entrance == .inactive {
+                    VStack(spacing: 14) {
+                        Image(systemName: "desktopcomputer").font(.system(size: 34, weight: .light))
+                        if model.windowSupported && !model.catalogLoading && !model.windowBusy {
+                            if desktop != nil {
+                                Button("Show Desktop") { confirmingDesktop = true }.buttonStyle(.bordered)
+                            } else {
+                                Text("Choose a window from the Dock").font(.subheadline)
+                            }
+                            if model.remoteWindows.isEmpty { Button("Refresh", action: model.refreshRemoteWindows) }
+                        } else {
+                            ProgressView("Connecting…")
+                        }
                     }
+                    .foregroundStyle(.white).environment(\.colorScheme, .dark)
                 }
-        } else {
-            VStack(spacing: 14) {
-                Image(systemName: "desktopcomputer").font(.system(size: 34, weight: .light))
-                    .foregroundStyle(.secondary)
-                if !model.running {
-                    Button("Connect to Mac", action: connect)
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("phoneConnect")
-                    if model.error != nil { Text("Connection failed. Check your Host and try again.").font(.footnote) }
-                } else if model.windowSupported {
-                    if desktop != nil {
-                        Button("Show Desktop") { confirmingDesktop = true }.buttonStyle(.bordered)
-                    } else {
-                        Text(model.catalogLoading ? "Loading sources…" : "Select an app in the Dock").font(.subheadline)
+                if entrance != .inactive {
+                    MiniPadConnectionGrid(preview: model.miniPadPreview, sourceAspect: sourceAspect,
+                                          liveReady: liveDesktopReady) {
+                        if liveDesktopReady { entrance = .inactive }
                     }
-                    if !model.catalogLoading && model.remoteWindows.isEmpty {
-                        Button("Refresh", action: model.refreshRemoteWindows)
-                    }
-                } else {
-                    ProgressView("Connecting…")
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(.white).environment(\.colorScheme, .dark)
         }
     }
 
@@ -175,7 +269,7 @@ struct MiniPadWorkspace<Video: View>: View {
                         }
                     }
                 }
-                .disabled(model.catalogLoading || model.windowBusy).scrollIndicators(.hidden)
+                .disabled(entrance != .inactive || model.catalogLoading || model.windowBusy).scrollIndicators(.hidden)
                 .frame(width: min(CGFloat(count) * 48, min(8 * 48, max(0, width - 122))))
             }
             HStack {

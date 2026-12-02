@@ -188,7 +188,7 @@ struct IOSLabView: View {
 
     @ViewBuilder private var clientWorkspace: some View {
         if usesMiniPad {
-            MiniPadWorkspace(model: model, viewport: viewport, connect: connectOrStop,
+            MiniPadWorkspace(model: model, viewport: viewport, hostName: currentHost, connect: connectOrStop,
                              settings: { page = 1 }, video: { streamContent })
         } else if usesDuoLayout && model.running {
             DuoWorkspace(model: model, viewport: viewport, keyboard: phoneText,
@@ -446,16 +446,17 @@ struct IOSLabView: View {
     private func restoreViewing(from windows:[RemoteWindow]) {
         guard model.windowSupported,!model.catalogLoading,!model.windowBusy else { return }
         awaitingResumeCatalog = false
-        if let old = resumeWindow,(old.displayID == nil || usesDuoLayout),let fresh = windows.first(where: {
+        if let old = resumeWindow,(old.displayID == nil || usesDuoLayout || usesMiniPad),let fresh = windows.first(where: {
             $0.number == old.number && $0.processID == old.processID && $0.title == old.title
         }) { model.selectRemoteWindow(fresh) }
-        else { phoneWindows = true }
+        else { phoneWindows = !usesMiniPad }
         resumeWindow = nil
     }
     private var viewerMetadata:String {
         let g = viewport.geometry
         let presentation=model.sample.receiverDetails?.presentations.last(where:{$0.active})
         let fields:[String:Any] = ["running":model.running,"supported":model.windowSupported,
+            "miniPadPreviewCells":(model.miniPadPreview?.rgb.count ?? 0) / 3,
             "ready":hasVideo,"busy":model.windowBusy,"selected":model.selectedRemoteWindow?.title ?? "",
             "selectedID":model.selectedRemoteWindow?.id ?? "","frames":model.sample.framesDecoded,
             "codec":model.sample.codec,"transfer":model.sample.decodedPixelFormat?["transfer"] ?? "",

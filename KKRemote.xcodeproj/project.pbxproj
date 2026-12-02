@@ -10,10 +10,14 @@
 		48576D9259F83550C5C97882 /* MiniPadKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */; };
 		5B33D26BBB5E60FDF6017F17 /* MiniPadKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */; };
 		C76CB04BEB83F9AAA263EFBD /* MiniPadPanMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC042FB9680CDC069CB8520 /* MiniPadPanMotion.swift */; };
+		834A113E7C1F2E3CF5B4AAAE /* MiniPadStartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89B1E5E4419711C5B5EE8B52 /* MiniPadStartView.swift */; };
+		1E9EEE679EA29A21065DB4C5 /* MiniPadConnectionGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 780C23DE2129D2F863DA39FA /* MiniPadConnectionGrid.swift */; };
 		6B945585A520CBFB2B5B37B6 /* MiniPadTrackpad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C6C8E5FCE41C369A540479 /* MiniPadTrackpad.swift */; };
 		6F0BE6CB0E00D09C88990836 /* MiniPadWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79620D98B0E0E62B64A13372 /* MiniPadWorkspace.swift */; };
 		836EE69A4159139D920BD6EA /* MiniPadWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79620D98B0E0E62B64A13372 /* MiniPadWorkspace.swift */; };
 		EAE8BEEF23BD8AD9DE889503 /* MiniPadPanMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC042FB9680CDC069CB8520 /* MiniPadPanMotion.swift */; };
+		F2775ADB3C289A8791FB4A4C /* MiniPadStartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89B1E5E4419711C5B5EE8B52 /* MiniPadStartView.swift */; };
+		C9C88FFF697B95CC2B178227 /* MiniPadConnectionGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 780C23DE2129D2F863DA39FA /* MiniPadConnectionGrid.swift */; };
 		86ED02C039778E6573E229A0 /* MiniPadTrackpad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C6C8E5FCE41C369A540479 /* MiniPadTrackpad.swift */; };
 		C01F52A67AAFEBED841BB52F /* MiniPadDraftSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97A1DD66E59179CB096B192 /* MiniPadDraftSheet.swift */; };
 		C08BEA470B64DF372C7991CD /* MiniPadDraftSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97A1DD66E59179CB096B192 /* MiniPadDraftSheet.swift */; };
@@ -132,6 +136,8 @@
 /* Begin PBXFileReference section */
 		79620D98B0E0E62B64A13372 /* MiniPadWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadWorkspace.swift; sourceTree = "<group>"; };
 		ABC042FB9680CDC069CB8520 /* MiniPadPanMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadPanMotion.swift; sourceTree = "<group>"; };
+		89B1E5E4419711C5B5EE8B52 /* MiniPadStartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadStartView.swift; sourceTree = "<group>"; };
+		780C23DE2129D2F863DA39FA /* MiniPadConnectionGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadConnectionGrid.swift; sourceTree = "<group>"; };
 		92C6C8E5FCE41C369A540479 /* MiniPadTrackpad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadTrackpad.swift; sourceTree = "<group>"; };
 		C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadKeyboard.swift; sourceTree = "<group>"; };
 		D97A1DD66E59179CB096B192 /* MiniPadDraftSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadDraftSheet.swift; sourceTree = "<group>"; };
@@ -306,6 +312,8 @@
 				D97A1DD66E59179CB096B192 /* MiniPadDraftSheet.swift */,
 				C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */,
 				ABC042FB9680CDC069CB8520 /* MiniPadPanMotion.swift */,
+				89B1E5E4419711C5B5EE8B52 /* MiniPadStartView.swift */,
+				780C23DE2129D2F863DA39FA /* MiniPadConnectionGrid.swift */,
 				92C6C8E5FCE41C369A540479 /* MiniPadTrackpad.swift */,
 				79620D98B0E0E62B64A13372 /* MiniPadWorkspace.swift */,
 				30D087D23A0255F49EA2EB67 /* IPhoneWindowWorkspace.swift */,
@@ -454,6 +462,8 @@
 				C01F52A67AAFEBED841BB52F /* MiniPadDraftSheet.swift in Sources */,
 				48576D9259F83550C5C97882 /* MiniPadKeyboard.swift in Sources */,
 				C76CB04BEB83F9AAA263EFBD /* MiniPadPanMotion.swift in Sources */,
+				834A113E7C1F2E3CF5B4AAAE /* MiniPadStartView.swift in Sources */,
+				1E9EEE679EA29A21065DB4C5 /* MiniPadConnectionGrid.swift in Sources */,
 				6B945585A520CBFB2B5B37B6 /* MiniPadTrackpad.swift in Sources */,
 				6F0BE6CB0E00D09C88990836 /* MiniPadWorkspace.swift in Sources */,
 				1A172D0ECD53B92EC82E6228 /* IPhoneWindowWorkspace.swift in Sources */,
@@ -515,6 +525,8 @@
 				C08BEA470B64DF372C7991CD /* MiniPadDraftSheet.swift in Sources */,
 				5B33D26BBB5E60FDF6017F17 /* MiniPadKeyboard.swift in Sources */,
 				EAE8BEEF23BD8AD9DE889503 /* MiniPadPanMotion.swift in Sources */,
+				F2775ADB3C289A8791FB4A4C /* MiniPadStartView.swift in Sources */,
+				C9C88FFF697B95CC2B178227 /* MiniPadConnectionGrid.swift in Sources */,
 				86ED02C039778E6573E229A0 /* MiniPadTrackpad.swift in Sources */,
 				836EE69A4159139D920BD6EA /* MiniPadWorkspace.swift in Sources */,
 				77BB3EA817A6083420991247 /* IPhoneWindowWorkspace.swift in Sources */,
