@@ -2,818 +2,342 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>mini pad · Vibe Coding 全屏 · KKRemote</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mini pad · Vibe Coding 快捷键 · KKRemote</title>
   <style>
     :root {
       color-scheme: light;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Inter", sans-serif;
-      color: #22282a;
-      background: #eceeea;
-      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-      --run: #6aa8ff;
-      --wait: #f2b544;
-      --done: #6fcf97;
-      --stop: #ff7b72;
-      --claude: #d98a6a;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      color: #233029; background: #f2f3ee;
+      --mono: ui-monospace, "SF Mono", Menlo, monospace;
     }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    button, textarea { font: inherit; color: inherit; }
-    button { cursor: pointer; border: 0; background: none; padding: 0; }
-    button:focus-visible, textarea:focus-visible { outline: 2px solid #e0a948; outline-offset: 2px; }
+    button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    button:focus-visible { outline: 2px solid #2f7cf6; outline-offset: 1px; }
     [hidden] { display: none !important; }
 
-    /* ---------- page ---------- */
-    .page { max-width: 1320px; margin: auto; padding: 20px clamp(14px, 3.5vw, 48px) 40px; }
-    .crumb { font-size: 13px; color: #59645f; display: flex; gap: 8px; }
-    .head { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 14px; padding: 6px 0 16px; border-bottom: 1px solid #d0d5cf; }
-    h1 { margin: 0; font-size: clamp(26px, 3vw, 36px); letter-spacing: -.04em; font-weight: 680; }
-    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
-    .seg { display: flex; padding: 3px; border-radius: 11px; background: #dde2dc; }
-    .seg button { min-height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: #44514a; }
-    .seg button[aria-pressed="true"] { background: #fff; color: #17241e; box-shadow: 0 1px 3px #1d33251c; }
-    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: clamp(20px, 3vw, 44px); padding-top: 22px; align-items: start; }
-    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
-    .stage { display: grid; place-items: center; min-height: 560px; height: calc(100svh - 150px); max-height: 860px; }
+    .page { max-width: 1240px; margin: auto; padding: 22px clamp(16px, 3vw, 40px) 48px; }
+    .crumb { font-size: 13px; color: #4c5a52; }
+    .head { display: flex; align-items: end; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 6px 0 16px; border-bottom: 1px solid #d5d9d2; }
+    h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); font-weight: 560; letter-spacing: -.02em; color: #234a3a; }
+    .seg { display: flex; padding: 3px; border-radius: 10px; background: #e1e4de; }
+    .seg button { min-height: 30px; padding: 0 14px; border-radius: 8px; font-size: 13px; color: #44524a; }
+    .seg button[aria-pressed="true"] { background: #fff; color: #17241e; box-shadow: 0 1px 3px #1d33251f; }
 
-    /* ---------- device ---------- */
-    .device { position: relative; padding: 8px; border-radius: 30px; background: #0b0c0d; box-shadow: 0 0 0 1px #5d625f, 0 24px 60px -30px #10201880; }
-    .device.duo::after { /* hinge hint for the unfolded Duo */
-      content: ""; position: absolute; pointer-events: none; background: #ffffff0d;
-    }
-    .device.duo.portrait::after { left: 8px; right: 8px; top: 50%; height: 1px; }
-    .device.duo.landscape::after { top: 8px; bottom: 8px; left: 50%; width: 1px; }
-    .screen {
-      position: relative; width: 100%; height: 100%; overflow: hidden; isolation: isolate;
-      border-radius: 23px; background: #0c0e0f; color: #e9ece8; color-scheme: dark;
-      display: flex; flex-direction: column;
-    }
-    .main { flex: 1; min-height: 0; display: grid; gap: 8px; padding: 8px 8px 0;
-      grid-template-areas: "tabs" "view" "chips" "dock"; grid-template-rows: auto minmax(0, 1fr) auto auto; }
-    .landscape .main { grid-template-areas: "view tabs" "view chips" "view gap" "view dock";
-      grid-template-columns: minmax(0, 1fr) clamp(220px, 32%, 300px); grid-template-rows: auto auto 1fr auto; padding-bottom: 8px; }
-    .screen.kbd .main { padding-bottom: 0; }
+    .layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); padding-top: 22px; align-items: start; }
+    @media (max-width: 920px) { .layout { grid-template-columns: 1fr; } .device { margin: auto; } }
+    .caption { font-size: 12px; color: #4c5a52; margin: 10px 0 0 4px; }
 
-    /* session tabs */
-    .tabs { grid-area: tabs; display: flex; gap: 6px; align-items: center; min-width: 0; }
-    .tablist { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-    .landscape .tabs { align-items: stretch; flex-direction: column; }
-    .tab .proj { display: none; }
-    .tab[aria-selected="true"] .proj, .landscape .tab .proj { display: inline; }
-    .portrait .ctx.ask { display: none; }
-    .landscape .target { display: none; }
-    .ctx code { font-family: var(--mono); color: #e9ece8; }
-    .answer .sub { display: block; font-family: var(--mono); font-size: 10.5px; opacity: .6; margin-top: 1px; }
-    .answer .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
-    .landscape .tablist { flex-direction: column; overflow: visible; }
-    .tab { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px 0 9px; border-radius: 10px; font-size: 12.5px; color: #aeb5b0; white-space: nowrap; flex: 0 0 auto; }
-    .tab b { font-weight: 600; color: #dfe3df; }
-    .tab[aria-selected="true"] { background: #ffffff14; color: #e9ece8; }
-    .tab:hover { background: #ffffff0c; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: #59605c; position: relative; }
-    .dot.running { background: transparent; border: 1.6px solid var(--run); border-right-color: transparent; animation: spin .9s linear infinite; width: 10px; height: 10px; }
-    .dot.approval { background: var(--wait); box-shadow: 0 0 0 0 #f2b54488; animation: pulse 1.4s ease-out infinite; }
-    .dot.done { background: var(--done); }
-    .tab .why { font-size: 11px; color: var(--wait); }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    @keyframes pulse { 0% { box-shadow: 0 0 0 0 #f2b54499; } 100% { box-shadow: 0 0 0 7px #f2b54400; } }
-    .macbtn { flex: 0 0 auto; height: 32px; padding: 0 11px; border-radius: 10px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #c9cfca; background: #ffffff0d; }
-    .macbtn:hover { background: #ffffff17; }
-    .macbtn .k { font-family: var(--mono); font-size: 13px; }
+    /* ---------- device (left) ---------- */
+    .device { width: 360px; border-radius: 22px; padding: 6px; background: #20302a; box-shadow: 0 14px 40px -24px #1a3326aa; }
+    .screen { border-radius: 17px; overflow: hidden; background: #d1d4da; display: flex; flex-direction: column; }
+    .desktop { position: relative; height: 296px; overflow: hidden;
+      background: linear-gradient(180deg, #b9c7b0 0%, #a9bba3 30%, #7f9e8a 55%, #5d8471 75%, #476d5d 100%); }
+    .desktop::before { content: ""; position: absolute; inset: 40% -10% -10%; background: radial-gradient(120% 60% at 30% 10%, #9fb99e 0 40%, transparent 41%), radial-gradient(120% 60% at 80% 30%, #6f957f 0 40%, transparent 41%); opacity: .8; }
+    .menubar { position: relative; height: 15px; display: flex; gap: 7px; align-items: center; padding: 0 8px; font-size: 6.5px; color: #1d2b25; background: #e9efe2b8; }
+    .menubar b { font-weight: 650; } .menubar span:last-child { margin-left: auto; }
+    .win { position: absolute; left: 7%; right: 7%; top: 22%; height: 58%; border-radius: 6px; overflow: hidden; background: #1f2321; color: #e7eae6; box-shadow: 0 10px 24px #0c1d1660; display: flex; flex-direction: column; }
+    .win .bar { flex: 0 0 13px; display: flex; align-items: center; gap: 3px; padding: 0 6px; background: #2b302d; font-size: 5.5px; color: #a7aea9; }
+    .win .bar i { width: 4px; height: 4px; border-radius: 50%; } .win .bar i:nth-child(1) { background: #ff5f57; } .win .bar i:nth-child(2) { background: #febc2e; } .win .bar i:nth-child(3) { background: #28c840; }
+    .win .bar span { flex: 1; text-align: center; margin-right: 18px; }
 
-    /* remote picture */
-    .view { grid-area: view; position: relative; min-height: 0; display: flex; }
-    .term { flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; background: #16181b; box-shadow: 0 0 0 1px #2a2e31; font-family: var(--mono); font-size: var(--tfs, 11px); line-height: 1.5; }
-    .term-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; height: 2.3em; padding: 0 .9em; background: #1f2226; color: #8d9590; font-family: -apple-system, sans-serif; font-size: .92em; }
-    .lights { display: flex; gap: .45em; } .lights i { width: .9em; height: .9em; border-radius: 50%; background: #3a3e41; }
-    .term-bar span { flex: 1; text-align: center; margin-right: 3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .term-body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: .6em 1em .8em; color: #d4d8d3; }
-    .ln { white-space: pre-wrap; word-break: break-word; }
-    .muted { color: #7d8580; } .acc { color: var(--claude); } .ok { color: #8fd19e; } .warn { color: var(--wait); } .bad { color: var(--stop); } .blue { color: #8bb8ff; } .bold { font-weight: 700; color: #f1f3f0; }
-    .gap { height: .6em; }
-    .user { color: #f1f3f0; background: #ffffff0a; border-left: 2px solid #ffffff2a; padding: .1em .6em; margin: .2em 0; }
-    .promptbox { margin-top: .6em; border: 1px solid #4a4f52; border-radius: .5em; padding: .35em .7em; color: #f1f3f0; min-height: 2.1em; }
-    .promptbox .caret { display: inline-block; width: .55em; height: 1.1em; vertical-align: -.2em; background: #c9cdc8; animation: blink 1.1s steps(1) infinite; }
+    /* terminal content, sized by --t */
+    .tty { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: .9em 1.1em; font-size: var(--t, 6.5px); }
+    .tty h4 { margin: 0 0 .7em; font-size: 1.55em; font-weight: 600; }
+    .log { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-family: var(--mono); color: #b9c0bb; }
+    .log div { white-space: pre-wrap; margin-bottom: .3em; } .log .u { color: #f2f4f1; }
+    .prompt { margin-top: .4em; padding: .55em .8em; border-radius: .4em; background: #2d332f; font-family: var(--mono); color: #f2f4f1; white-space: pre-wrap; word-break: break-all; min-height: 2.3em; }
+    .prompt::before { content: "› "; color: #8fa394; }
+    .caret { display: inline-block; width: .1em; height: 1.1em; margin-left: .05em; vertical-align: -.2em; background: #f2f4f1; animation: blink 1s steps(1) infinite; }
     @keyframes blink { 50% { opacity: 0; } }
-    .footer { display: flex; justify-content: space-between; gap: 1em; padding: .25em .3em 0; font-size: .92em; color: #737b76; white-space: nowrap; overflow: hidden; }
-    .askbox { margin-top: .6em; border: 1px solid #6b5a33; border-radius: .5em; padding: .5em .8em; }
-    .askbox .cmd { color: #f1f3f0; padding: .2em 0 .4em .9em; }
-    .opt { display: block; width: 100%; text-align: left; font: inherit; padding: .05em .2em; border-radius: .25em; color: #c9cdc8; }
-    .opt.sel { color: #f1f3f0; } .opt.sel::before { content: "❯ "; color: var(--wait); } .opt:not(.sel)::before { content: "  "; white-space: pre; }
-    .opt:hover { background: #ffffff0d; }
-    .menu { margin-top: .2em; }
-    .menu .opt { display: grid; grid-template-columns: 10em 1fr; }
-    .menu .opt.sel { background: #ffffff10; } .menu .opt::before { display: none; }
-    .menu .opt b { font-weight: 500; color: #b7a3ff; } .menu .opt.sel b { color: #d4c7ff; }
-    .spin { color: var(--claude); }
+    .menu { margin-top: .4em; font-family: var(--mono); }
+    .menu div { display: grid; grid-template-columns: 9em 1fr; padding: .35em .8em; border-radius: .3em; color: #c9cfca; }
+    .menu div.sel { background: #3a423c; color: #fff; }
+    .menu small { color: #8e9891; font-family: -apple-system, sans-serif; font-size: 1em; }
+    .foot { margin-top: .5em; display: flex; justify-content: space-between; font-family: var(--mono); font-size: .9em; color: #7f8a83; }
+    .foot .mode.on { color: #a9c7ff; }
 
-    .sent { position: absolute; z-index: 3; top: 10px; left: 50%; transform: translate(-50%, -6px); opacity: 0; pointer-events: none;
-      display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: #2b3034f0; box-shadow: 0 6px 20px #0008, 0 0 0 1px #ffffff14; font-size: 12px; color: #c8cfca; transition: .18s; white-space: nowrap; }
-    .sent.show { opacity: 1; transform: translate(-50%, 0); }
-    .sent kbd:empty { display: none; }
-    .sent kbd { font-family: var(--mono); font-size: 12px; color: #fff; background: #ffffff1c; padding: 1px 6px; border-radius: 5px; }
+    .toast { position: absolute; top: 20px; left: 50%; transform: translate(-50%, -4px); opacity: 0; transition: .15s; pointer-events: none; z-index: 3;
+      padding: 3px 9px; border-radius: 99px; background: #1b211ee6; color: #dfe4e0; font-size: 9px; white-space: nowrap; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    #toastB.show { transform: none; }
+    .key svg { width: 1.5em; height: 1.5em; }
+    .toast kbd { font-family: var(--mono); color: #fff; margin-left: 4px; }
 
-    /* contextual action strip */
-    .chips { grid-area: chips; display: flex; gap: 6px; align-items: center; min-height: 40px; overflow-x: auto; scrollbar-width: none; }
-    .landscape .chips { flex-wrap: wrap; overflow: visible; align-content: start; }
-    .ctx { flex: 0 0 auto; font-size: 11px; color: #7f8883; padding: 0 2px 0 4px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-    .landscape .ctx { width: 100%; padding: 6px 2px 2px; }
-    .chip { flex: 0 0 auto; height: 36px; padding: 0 12px; border-radius: 18px; display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: #e6e9e5; background: #ffffff10; box-shadow: inset 0 0 0 1px #ffffff0d; white-space: nowrap; transition: background .12s, transform .08s; }
-    .chip:hover { background: #ffffff1a; } .chip:active { transform: scale(.96); }
-    .chip kbd { font-family: var(--mono); font-size: 11px; color: #ffffff80; }
-    .chip .glyph { font-family: var(--mono); font-size: 14px; color: #fff; }
-    .chip.primary { background: #eef1ec; color: #111513; box-shadow: none; } .chip.primary kbd { color: #11151399; }
-    .chip.stop { background: #ff7b721f; color: #ffb3ad; box-shadow: inset 0 0 0 1px #ff7b7240; padding-left: 10px; }
-    .chip.stop::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: var(--stop); }
-    .chip.on { background: #6aa8ff26; color: #cfe1ff; box-shadow: inset 0 0 0 1px #6aa8ff55; }
-    .chip.icon { width: 36px; padding: 0; justify-content: center; }
-    .answers { display: flex; gap: 6px; flex: 1; min-width: 0; }
-    .landscape .answers { flex-direction: column; width: 100%; }
-    .answer { flex: 1 1 0; min-width: 0; height: 44px; border-radius: 12px; padding: 0 10px; display: flex; align-items: center; gap: 8px; background: #ffffff10; box-shadow: inset 0 0 0 1px #ffffff12; font-size: 13px; text-align: left; }
-    .answer span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .answer .n { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-family: var(--mono); font-size: 11px; background: #ffffff1a; }
-    .answer.yes { background: #eef1ec; color: #101412; } .answer.yes .n { background: #1014121a; }
-    .answer:hover { filter: brightness(1.12); }
-    .landscape .answer { flex: 0 0 44px; }
+    /* ---------- keyboard (shared, scaled by font-size) ---------- */
+    .kb { background: #d1d4da; padding: .7em .55em .4em; user-select: none; }
+    .krow { display: flex; gap: .55em; margin-bottom: .75em; }
+    .key { flex: 1 1 0; min-width: 0; height: 3.5em; border-radius: .55em; background: #fff; box-shadow: 0 .1em 0 #898d95; display: grid; place-items: center; font-size: 1em; color: #111; }
+    .key span { font-size: 1.45em; }
+    .key.fn { background: #abb0ba; } .key.fn span { font-size: 1.05em; }
+    .key.go { background: #2f7cf6; color: #fff; }
+    .key:active, .key.pressed { background: #b7bcc6; }
+    .key.fn:active { background: #fff; }
+    .key.go:active { background: #2466cc; }
+    .half { flex: .5 1 0; }
+    .w15 { flex-grow: 1.45; } .w2 { flex-grow: 1.9; } .wsp { flex-grow: 5.2; }
+    .key.lit { background: #fff; box-shadow: 0 0 0 .14em #2f7cf6 inset, 0 .1em 0 #898d95; }
 
-    /* composer */
-    .dock { grid-area: dock; display: flex; align-items: flex-end; gap: 6px; padding: 6px; margin-bottom: 8px; border-radius: 22px; background: #1d2023; box-shadow: inset 0 0 0 1px #ffffff12; }
-    .landscape .dock, .screen.kbd .dock { margin-bottom: 0; }
-    .screen.kbd .main { padding-bottom: 6px; }
-    .field { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 36px; padding: 0 4px 0 10px; }
-    #draft { width: 100%; resize: none; border: 0; outline: 0; background: transparent; font-size: 15px; line-height: 20px; max-height: 100px; padding: 8px 0; color: #eef1ec; }
-    #draft::placeholder { color: #7f8883; }
-    .rbtn { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; color: #c9cfca; }
-    .rbtn:hover { background: #ffffff12; }
-    .rbtn svg { width: 18px; height: 18px; }
-    .rbtn.send { background: #eef1ec; color: #101412; }
-    .rbtn.send:disabled { background: #ffffff14; color: #ffffff55; cursor: default; }
-    .rbtn.listening { background: #ff7b7230; color: #ffb3ad; }
-    .target { flex: 0 0 auto; align-self: center; font-size: 11px; color: #8a938e; padding: 0 2px 0 6px; white-space: nowrap; }
-    .wave { display: none; gap: 2px; align-items: center; height: 20px; padding-left: 10px; }
-    .listening-on .wave { display: flex; }
-    .wave i { width: 3px; border-radius: 2px; background: #ffb3ad; animation: wave .9s ease-in-out infinite; }
-    @keyframes wave { 0%,100% { height: 4px; } 50% { height: 16px; } }
+    .dock { display: flex; align-items: center; gap: .6em; padding: .5em .8em .9em; }
+    .dock .apps { flex: 1; display: flex; justify-content: center; gap: .55em; }
+    .app { width: 3.2em; height: 3.2em; border-radius: .8em; display: grid; place-items: center; font-size: 1em; color: #fff; box-shadow: 0 .08em .2em #0003; position: relative; }
+    .app span { font-size: 1.45em; }
+    .app.run::after { content: ""; position: absolute; bottom: -.55em; width: .3em; height: .3em; border-radius: 50%; background: #333; }
+    .gear { width: 3em; height: 3em; display: grid; place-items: center; color: #5b6069; font-size: 1em; }
+    .gear span { font-size: 1.7em; }
 
-    /* system keyboard placeholder */
-    .kbd-area { flex: 0 0 auto; background: #232528; padding: 8px 4px 10px; display: none; position: relative; }
-    .screen.kbd .kbd-area { display: block; }
-    .krow { display: flex; gap: 5px; justify-content: center; margin: 0 0 7px; }
-    .krow i { flex: 0 1 34px; height: 30px; border-radius: 6px; background: #4a4d52; }
-    .krow i.w { flex-basis: 44px; background: #36393d; } .krow i.sp { flex: 1 1 200px; }
-    .kbd-label { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
-    .kbd-label span { padding: 6px 12px; border-radius: 999px; background: #000a; font-size: 12px; color: #d8dcd8; }
-    .landscape .kbd-area .krow i { height: 24px; }
+    /* original shortcut row (as shipped by the previous draft) */
+    .orow { display: flex; gap: .4em; margin-bottom: .75em; }
+    .okey { flex: 1 1 0; min-width: 0; height: 2.5em; border-radius: .5em; background: #e6e8ec; display: grid; place-items: center; font-size: 1em; color: #222; }
+    .okey span { font-size: 1.12em; } .okey svg { width: 1.3em; height: 1.3em; display: block; } .okey.first { background: #cfe1d4; }
 
-    /* mac sheet */
-    .scrim { position: absolute; inset: 0; z-index: 5; background: #0007; display: flex; align-items: flex-end; justify-content: center; }
-    .sheet { width: min(100%, 460px); margin: 8px; padding: 10px; border-radius: 22px; background: #202326; box-shadow: 0 0 0 1px #ffffff14, 0 20px 50px #000a; }
-    .sheet h3 { margin: 6px 8px 10px; font-size: 13px; font-weight: 600; color: #aab2ad; display: flex; justify-content: space-between; }
-    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-    .tile { min-height: 64px; border-radius: 14px; background: #ffffff0d; display: grid; place-content: center; gap: 4px; text-align: center; font-size: 12px; color: #dfe3df; padding: 6px 4px; }
-    .tile:hover { background: #ffffff18; }
-    .tile kbd { font-family: var(--mono); font-size: 10.5px; color: #8a938e; }
-    .tile.danger { color: #ffb3ad; }
-    .wins { margin-top: 8px; display: grid; gap: 2px; }
-    .win { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; font-size: 13px; text-align: left; }
-    .win:hover { background: #ffffff0d; }
-    .win .ic { width: 26px; height: 26px; border-radius: 7px; flex: 0 0 auto; display: grid; place-items: center; font-family: var(--mono); font-size: 11px; }
-    .win small { display: block; font-size: 11px; color: #8a938e; }
-    .win .dot { margin-left: auto; }
+    /* new shortcut row */
+    .srow { display: flex; gap: .75em; align-items: stretch; margin-bottom: .75em; height: 3.3em; }
+    .grp { display: flex; gap: .25em; padding: .22em; border-radius: .85em; background: #bfc3cc; flex: var(--n, 1) 1 0; min-width: 0; }
+    .grp .sk, .grp .pair { flex: 1 1 0; } .pair { flex-grow: 2 !important; }
+    .grp.tail { flex: 0 0 auto; }
+    .sk { min-width: 3.4em; padding: 0 .5em; border-radius: .65em; background: #eceef2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .18em; line-height: 1; color: #15181c; transition: background .1s; }
+    .sk b { font-size: 1.2em; font-weight: 560; font-family: -apple-system, "SF Pro Display", sans-serif; letter-spacing: -.01em; }
+    .sk b.m { font-family: var(--mono); font-size: 1.05em; font-weight: 600; }
+    .sk small { font-size: .74em; color: #626873; font-weight: 500; }
+    .sk:active, .sk.pressed { background: #fff; }
+    .sk.esc b { color: #c4382d; }
+    .sk.on { background: #1c1f24; color: #fff; } .sk.on small { color: #b9bec7; } .sk.on b { color: #fff; }
+    .sk.page { min-width: 3em; }
+    .pair { display: flex; border-radius: .65em; overflow: hidden; background: #eceef2; }
+    .pair .sk { border-radius: 0; min-width: 2.7em; background: transparent; }
+    .pair .sk + .sk { box-shadow: -1px 0 0 #c9cdd4; }
+    .pair .sk:active, .pair .sk.pressed { background: #fff; }
 
-    .exited { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; gap: 12px; text-align: center; background: #15181a; }
-    .exited p { margin: 0; color: #a5ada8; font-size: 14px; }
-    .exited button { padding: 10px 18px; border-radius: 12px; background: #eef1ec; color: #101412; font-size: 14px; }
-
-    /* ---------- notes ---------- */
-    .notes { font-size: 14px; line-height: 1.65; color: #38423d; }
-    .notes h2 { font-size: 15px; margin: 0 0 8px; color: #1d2722; letter-spacing: -.01em; }
-    .notes section { padding: 0 0 18px; margin: 0 0 18px; border-bottom: 1px solid #d5dad4; }
-    .notes section:last-child { border: 0; }
-    .notes ol, .notes ul { margin: 0; padding-left: 18px; }
-    .notes li { margin: 0 0 6px; }
-    .notes b { color: #1d2722; }
-    .states { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-    .states button { padding: 6px 10px; border-radius: 9px; font-size: 13px; background: #fff; box-shadow: 0 0 0 1px #cfd5cf; color: #2c3832; }
-    .states button:hover { background: #f6f8f5; }
-    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    td { padding: 5px 4px; border-top: 1px solid #dde1dc; vertical-align: top; }
-    td:first-child { color: #59645f; white-space: nowrap; padding-right: 10px; }
-    .notes code, .notes kbd { font-family: var(--mono); font-size: 12px; background: #dfe4de; padding: 1px 5px; border-radius: 4px; }
+    /* ---------- right panel ---------- */
+    .panel h2 { margin: 0 0 4px; font-size: 20px; font-weight: 560; color: #234a3a; }
+    .panel .sub { margin: 0 0 18px; font-size: 13.5px; color: #3f6352; }
+    .bigwrap { position: relative; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px #c8ccd2, 0 10px 30px -22px #1a2a2280; }
+    .big { font-size: clamp(8px, 1.02vw, 12px); }
+    .big .toast, #toastB { font-size: 12px; top: auto; bottom: 14px; left: auto; right: 64px; transform: none; }
+    .ann { display: flex; font-size: 12px; color: #4c5a52; margin: 0 0 6px; }
+    .ann span { position: relative; padding-left: 10px; }
+    .ann span::before { content: ""; position: absolute; left: 0; top: 4px; width: 5px; height: 5px; border-radius: 50%; background: #9aa69f; }
+    table { width: 100%; border-collapse: collapse; margin-top: 22px; font-size: 13px; }
+    th { text-align: left; font-weight: 600; color: #234a3a; padding: 0 8px 8px 0; font-size: 12.5px; }
+    td { padding: 7px 8px 7px 0; border-top: 1px solid #dde1da; vertical-align: top; color: #33413a; line-height: 1.5; }
+    td:first-child { white-space: nowrap; color: #234a3a; font-weight: 550; width: 72px; }
+    td kbd, p kbd { font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: 4px; background: #e3e6e0; color: #1d2722; white-space: nowrap; }
+    .why { margin-top: 22px; padding-top: 16px; border-top: 1px solid #d5d9d2; font-size: 13.5px; line-height: 1.7; color: #33413a; }
+    .why b { color: #1d2722; }
+    .why ul { margin: 6px 0 0; padding-left: 18px; }
   </style>
 </head>
 <body>
 <main class="page">
-  <div class="crumb"><span>KKRemote</span><span>/</span><span>mini pad</span></div>
+  <div class="crumb">KKRemote &nbsp;/&nbsp; mini pad</div>
   <div class="head">
-    <h1>Vibe Coding 全屏</h1>
-    <div class="controls" aria-label="预览设置">
-      <div class="seg" role="group" aria-label="设备">
-        <button id="devDuo" aria-pressed="true">Duo 展开</button>
-        <button id="devMini" aria-pressed="false">iPad mini</button>
-      </div>
-      <div class="seg" role="group" aria-label="方向">
-        <button id="oriP" aria-pressed="true">竖屏</button>
-        <button id="oriL" aria-pressed="false">横屏</button>
-      </div>
+    <h1>Vibe Coding 快捷键</h1>
+    <div class="seg" role="group" aria-label="对比">
+      <button id="vOld" aria-pressed="false">原版</button>
+      <button id="vNew" aria-pressed="true">新版</button>
     </div>
   </div>
 
   <div class="layout">
-    <div class="stage" id="stage">
-      <section class="device duo portrait" id="device" aria-label="mini pad 设备预览">
-        <div class="screen" id="screen">
-          <div class="main">
-            <div class="tabs">
-              <div class="tablist" id="tablist" role="tablist" aria-label="Agent 会话"></div>
-              <button class="macbtn" id="macBtn" aria-haspopup="dialog" aria-label="Mac 功能与窗口"><span class="k">⌘</span>Mac</button>
+    <div>
+      <section class="device" aria-label="Duo 展开 / iPad mini 预览">
+        <div class="screen">
+          <div class="desktop">
+            <div class="menubar"><b>Terminal</b><span>Shell</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span><span>09:41</span></div>
+            <div class="win">
+              <div class="bar"><i></i><i></i><i></i><span>Codex · Terminal</span></div>
+              <div class="tty" id="tty"></div>
             </div>
-
-            <div class="view" id="view">
-              <div class="term" id="term" aria-label="远端终端窗口">
-                <div class="term-bar"><span class="lights"><i></i><i></i><i></i></span><span id="termTitle"></span></div>
-                <div class="term-body" id="termBody"></div>
-              </div>
-              <div class="sent" id="sent" role="status" aria-live="polite"><span>发送到 Mac</span><kbd id="sentKey"></kbd></div>
-            </div>
-
-            <div class="chips" id="chips" role="toolbar" aria-label="当前可用操作"></div>
-
-            <form class="dock" id="dock" autocomplete="off">
-              <div class="field">
-                <textarea id="draft" rows="1" aria-label="提示词草稿" placeholder="描述你想改什么…"></textarea>
-                <span class="wave" aria-hidden="true"><i></i><i style="animation-delay:.15s"></i><i style="animation-delay:.3s"></i><i style="animation-delay:.45s"></i><i style="animation-delay:.2s"></i></span>
-              </div>
-              <span class="target" id="target"></span>
-              <button type="button" class="rbtn" id="hideKbd" aria-label="收起键盘" hidden>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
-              </button>
-              <button type="button" class="rbtn" id="mic" aria-label="听写">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-              </button>
-              <button type="submit" class="rbtn send" id="send" aria-label="发送" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
-              </button>
-            </form>
+            <div class="toast" id="toastS"></div>
           </div>
-
-          <div class="kbd-area" id="kbdArea" aria-hidden="true">
-            <div class="krow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            <div class="krow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            <div class="krow"><i class="w"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="w"></i></div>
-            <div class="krow"><i class="w"></i><i class="w"></i><i class="sp"></i><i class="w"></i><i class="w"></i></div>
-            <div class="kbd-label"><span id="kbdLabel">系统键盘 · 中文输入 / 听写</span></div>
-          </div>
-
-          <div class="scrim" id="scrim" hidden>
-            <div class="sheet" role="dialog" aria-label="Mac 功能与窗口">
-              <h3><span>Mac</span><span id="sheetHint">不常用的系统操作都在这里</span></h3>
-              <div class="grid">
-                <button class="tile" data-mac="⌘ Space" data-say="聚焦搜索">聚焦搜索<kbd>⌘ Space</kbd></button>
-                <button class="tile" data-mac="⌃ Space" data-say="切换 Mac 输入法">Mac 输入法<kbd>⌃ Space</kbd></button>
-                <button class="tile" id="fullKbd">完整键盘<kbd>F1–F12 · ⌥</kbd></button>
-                <button class="tile danger" id="exitFull">退出全屏<kbd>保留连接</kbd></button>
-              </div>
-              <h3 style="margin-top:14px"><span>窗口</span><span>点选即切换画面</span></h3>
-              <div class="wins" id="wins"></div>
-            </div>
-          </div>
-
-          <div class="exited" id="exited" hidden>
-            <p>已退出全屏，连接和当前窗口都已保留。</p>
-            <button id="reenter">回到全屏</button>
-          </div>
+          <div class="kb" id="kbS" style="font-size:6.6px"></div>
         </div>
       </section>
+      <p class="caption">Duo 展开和 iPad mini 共用这一套布局</p>
     </div>
 
-    <aside class="notes">
-      <section>
-        <h2>原来那排按钮的问题</h2>
-        <ol>
-          <li><b>13 个键挤成一行，权重一样。</b><code>/ @ ` ↑ ↓ Tab ↵ ⇧↵ Esc ^C</code> 加搜索、地球、麦克风，没有分组，最常按的和半年按一次的一样大。</li>
-          <li><b>和下面的键盘重复。</b>地球、麦克风、↵ 在系统键盘里已经有了，顶上又放一遍。</li>
-          <li><b>不知道 Agent 在干什么。</b>Agent 在跑时最需要「停止」，等批准时最需要「允许 / 拒绝」，这两种都没有被突出。</li>
-          <li><b>写提示词全靠逐键发。</b>中文、听写、多行和改错都要在远端终端里完成，很别扭。</li>
-        </ol>
-      </section>
-      <section>
-        <h2>这一版的做法</h2>
+    <div class="panel">
+      <h2>快捷键行</h2>
+      <p class="sub" id="sub">四组：控制 Agent、选择、输入、Mac 组合键。地球和麦克风只留在底行。</p>
+      <div class="ann" id="ann"></div>
+      <div class="bigwrap">
+        <div class="kb big" id="kbB"></div>
+        <div class="toast" id="toastB"></div>
+      </div>
+
+      <table id="table">
+        <thead><tr><th>分组</th><th>按键与发给 Mac 的内容</th></tr></thead>
+        <tbody>
+          <tr><td>控制</td><td><kbd>esc</kbd> 中断 Agent、关掉菜单（红色字，最常按）· <kbd>⇧⇥</kbd> 切换模式 · <kbd>⌃C</kbd> 清空输入，连按两次退出</td></tr>
+          <tr><td>选择</td><td><kbd>↑</kbd><kbd>↓</kbd> 合成一个键，翻历史或在命令、批准菜单里选 · <kbd>⇥</kbd> 补全命令和文件名。确认用底行蓝色回车</td></tr>
+          <tr><td>输入</td><td><kbd>/</kbd> 命令 · <kbd>@</kbd> 引用文件 · <kbd>⇧↵</kbd> 在提示词里换行，不提交</td></tr>
+          <tr><td>⌘ 页</td><td>点 <kbd>⌘</kbd> 换成 Mac 组合键：<kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd> 粘滞修饰键（点一下作用于下一个键）、复制、粘贴、撤销、清屏和聚焦搜索。再点一次回到 Agent 页</td></tr>
+        </tbody>
+      </table>
+
+      <div class="why">
+        <b>和原版相比</b>
         <ul>
-          <li><b>操作条跟着 Agent 状态变。</b>任何时候只露 3–5 个按钮：空闲时是 <code>/</code> <code>@</code> 模式；跑起来时只剩「停止」；要批准时换成三个大按钮。</li>
-          <li><b>提示词在本机写完再发。</b>底部输入框用 iOS 自己的键盘、中文和听写，换行不会误发，点 ↑ 才一次性发到终端并回车。</li>
-          <li><b>多个 Agent 一眼看清。</b>顶部会话条用圆点表示「在跑 / 等你 / 完成」，后台 Agent 要批准时会跳动提醒。</li>
-          <li><b>Mac 系统功能收进 ⌘ Mac。</b>聚焦搜索、输入法、完整键盘、窗口切换和退出全屏都不占编码区。</li>
-          <li><b>按钮写中文，按键做小注脚。</b>新手看「停止」，老手看 <kbd>esc</kbd>；每次按下顶部都会提示实际发给 Mac 的键。</li>
+          <li>13 个一样大的键改成 4 组、10 个触点，组间留空，一眼能分出控制、选择和输入。</li>
+          <li>每个键是「符号 + 中文用途」两行，统一用符号，不再混着写 <code>Tab</code>、<code>Esc</code> 和 <code>^C</code>。</li>
+          <li>去掉和底行重复的地球、麦克风；聚焦搜索移到 ⌘ 页。</li>
+          <li>补上原来没有的 ⌘、⌥ 和复制粘贴，远程控制 Mac 离不开这些。</li>
+          <li>反引号 <kbd>`</kbd> 用得少，放回 123 符号页。</li>
         </ul>
-      </section>
-      <section>
-        <h2>试一下</h2>
-        <div class="states">
-          <button data-jump="idle">空闲</button>
-          <button data-jump="slash">命令菜单</button>
-          <button data-jump="running">运行中</button>
-          <button data-jump="approval">等待批准</button>
-          <button data-jump="codex">后台 Agent 提醒</button>
-          <button data-jump="shell">普通终端</button>
-        </div>
-        <p style="margin:10px 0 0;font-size:13px;color:#59645f">也可以直接在输入框写一句话发出去，走完整流程。点终端画面里的选项同样有效，相当于直接触摸远端。</p>
-      </section>
-      <section>
-        <h2>按键映射（Claude Code 配置）</h2>
-        <table>
-          <tr><td>停止</td><td><kbd>esc</kbd>，长按发 <kbd>⌃C</kbd></td></tr>
-          <tr><td>模式</td><td><kbd>⇧⇥</kbd>，按钮上显示当前模式</td></tr>
-          <tr><td>命令 / 文件</td><td><kbd>/</kbd> <kbd>@</kbd>，随后操作条换成 ↑ ↓ 选择</td></tr>
-          <tr><td>贴图</td><td>把 iOS 剪贴板图片传到 Mac，再发 <kbd>⌃V</kbd></td></tr>
-          <tr><td>发送</td><td>整段粘贴 + <kbd>↵</kbd>；多行使用 bracketed paste</td></tr>
-          <tr><td>允许 1/2/3</td><td>直接发数字键</td></tr>
-        </table>
-        <p style="margin:8px 0 0;font-size:13px;color:#59645f">Codex、Gemini CLI 等使用各自的映射，按窗口所属进程选择。</p>
-      </section>
-      <section>
-        <h2>落地前提</h2>
-        <p style="margin:0">状态识别需要 Host 读取终端窗口标题或辅助功能文本，这部分目前还没有。识别不出来时，操作条退回通用组合：<code>/</code> <code>@</code> <code>⇧⇥</code> <code>esc</code> <code>↑↓</code>，用户也可以手动切换。原型里的终端是模拟画面，真机上是串流过来的窗口。</p>
-      </section>
-    </aside>
+      </div>
+    </div>
   </div>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const MODES = [
-  { name: '默认', footer: '? for shortcuts' },
-  { name: '自动接受', footer: '⏵⏵ accept edits on (shift+tab to cycle)' },
-  { name: '计划', footer: '⏸ plan mode on (shift+tab to cycle)' }
-];
-const SLASH = [
-  ['/compact', '压缩上下文，保留摘要'],
-  ['/review', '审查当前改动'],
-  ['/model', '切换模型'],
-  ['/clear', '清空对话'],
-  ['/status', '查看会话状态']
-];
+const GLOBE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>';
+const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>';
+const SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>';
+const S = { version: 'new', page: 'agent', mods: new Set(), prompt: '', log: [], menu: null, mode: 0, shift: false };
+const SLASH = [['/review', '审查改动'], ['/model', '选择模型'], ['/status', '会话状态'], ['/compact', '压缩上下文']];
+const FILES = [['@README.md', ''], ['@docs/design/mini-pad/', '目录'], ['@Apps/TransportLab/', '目录']];
+const MODES = ['默认', '自动接受编辑', '计划'];
 
-const S = {
-  device: 'duo', landscape: false, kbd: false, fullKbd: false, sheet: false, exited: false,
-  active: 'claude', listening: false, verbose: false,
-  sessions: {
-    claude: {
-      kind: 'agent', agent: 'Claude', bin: 'claude', project: 'KKRemote', state: 'idle', seen: true,
-      mode: 0, menu: 0, choice: 0, ask: null, allow: new Set(), timers: [], started: 0,
-      log: [
-        { t: 'note', html: '<span class="acc">✻</span> <span class="bold">Welcome to Claude Code</span>  <span class="muted">~/Codex/KKRemote</span>' },
-        { t: 'user', text: '这个分支是 duo-ipad-mini-fullscreen，先看看现在有什么' },
-        { t: 'tool', name: 'Bash', arg: 'git log --oneline -3', out: 'caf9564 Design one mini pad fullscreen workspace…' },
-        { t: 'tool', name: 'Search', arg: 'pattern: "DuoWorkspace"', out: 'Found 4 files' },
-        { t: 'text', text: '分支里有 mini pad 的 HTML 原型（index.html / window.html）和 Duo 折叠工作区的 SwiftUI 代码，全屏模式还停留在设计稿。' },
-        { t: 'user', text: '看一下 Duo 展开后的全屏布局' },
-        { t: 'tool', name: 'Read', arg: 'docs/design/mini-pad/README.md', out: 'Read 24 lines' },
-        { t: 'text', text: '全屏模式把选中的窗口等比放进可用区域，底部有一个「工具」柄。要我改哪部分？' }
-      ]
-    },
-    codex: {
-      kind: 'agent', agent: 'Codex', bin: 'codex', project: 'api-server', state: 'running', seen: true,
-      mode: 0, menu: 0, choice: 0, ask: null, allow: new Set(), timers: [], started: Date.now() - 41000,
-      log: [
-        { t: 'user', text: 'add a sessions table and migrate' },
-        { t: 'tool', name: 'Edit', arg: 'prisma/schema.prisma', out: '+18 −2' }
-      ]
-    },
-    shell: {
-      kind: 'shell', agent: 'zsh', bin: 'zsh', project: 'dev server', state: 'idle', seen: true,
-      log: [
-        { t: 'raw', html: '<span class="ok">➜</span>  <span class="blue">web</span> pnpm dev' },
-        { t: 'raw', html: '  <span class="ok">VITE v6.0.3</span>  ready in 412 ms' },
-        { t: 'raw', html: '  ➜  Local:   <span class="blue">http://localhost:5173/</span>' },
-        { t: 'raw', html: '<span class="muted">12:41:07 [vite] hmr update /src/App.tsx</span>' }
-      ]
-    }
+/* ---------- keyboard markup ---------- */
+const k = (key, label, cls = '', aria) => `<button class="key ${cls}" data-k="${key}" aria-label="${aria || label}"><span>${label}</span></button>`;
+const sk = (key, glyph, cap, cls = '', mono = false, aria) =>
+  `<button class="sk ${cls}" data-k="${key}" aria-label="${aria || cap}"><b class="${mono ? 'm' : ''}">${glyph}</b><small>${cap}</small></button>`;
+
+function shortcutRow() {
+  if (S.version === 'old') {
+    const keys = ['/', '@', '`', '↑', '↓', 'Tab', '↵', '⇧↵', 'Esc', '^C', '⌕', '◍', '🎙'];
+    const map = { '↑': 'up', '↓': 'down', 'Tab': 'tab', '↵': 'enter', '⇧↵': 'newline', 'Esc': 'esc', '^C': 'ctrlc', '⌕': 'spotlight', '◍': 'globe', '🎙': 'mic' };
+    const icon = { '⌕': SEARCH, '◍': GLOBE, '🎙': MIC };
+    return '<div class="orow">' + keys.map((x, i) => `<button class="okey${i === 0 ? ' first' : ''}" data-k="${map[x] || x}"><span>${icon[x] || x}</span></button>`).join('') + '</div>';
   }
-};
-const cur = () => S.sessions[S.active];
-
-/* ---------------- timers ---------------- */
-function later(sess, ms, fn) { sess.timers.push(setTimeout(() => { fn(); render(); }, ms)); }
-function clearTimers(sess) { (sess.timers || []).forEach(clearTimeout); sess.timers = []; }
-
-/* ---------------- key feedback ---------------- */
-let sentTimer;
-function sent(label) {
-  $('sentKey').textContent = label;
-  $('sent').classList.add('show');
-  clearTimeout(sentTimer);
-  sentTimer = setTimeout(() => $('sent').classList.remove('show'), 1100);
-}
-
-/* ---------------- agent flows ---------------- */
-function startRun(sess, text) {
-  sess.log.push({ t: 'user', text });
-  sess.state = 'running'; sess.started = Date.now(); sess.seen = true;
-  if (sess.agent === 'Codex') return later(sess, 2200, () => finish(sess, 'Done. Added sessions table and ran the migration.'));
-  if (sess.mode === 2) {
-    later(sess, 1200, () => sess.log.push({ t: 'tool', name: 'Read', arg: 'Apps/TransportLab/Sources/MobileInteraction/DuoMacKeyboard.swift', out: 'Read 116 lines' }));
-    later(sess, 2600, () => {
-      sess.log.push({ t: 'text', text: '计划：① 按 Agent 状态把操作条分成空闲 / 运行 / 批准三组；② 提示词改为本机草稿；③ Mac 系统功能移到 ⌘ 菜单。要开始改吗？' });
-      done(sess);
-    });
-    return;
+  if (S.page === 'mac') {
+    const on = m => S.mods.has(m) ? 'on' : '';
+    return '<div class="srow">' +
+      '<div class="grp" style="--n:3">' + sk('m-ctrl', '⌃', 'control', on('ctrl'), false) + sk('m-opt', '⌥', 'option', on('opt')) + sk('m-cmd', '⌘', 'command', on('cmd')) + '</div>' +
+      '<div class="grp" style="--n:4">' + sk('cmd-c', '⌘C', '复制', '', false) + sk('cmd-v', '⌘V', '粘贴') + sk('cmd-z', '⌘Z', '撤销') + sk('cmd-k', '⌘K', '清屏') + '</div>' +
+      '<div class="grp" style="--n:1.2">' + sk('spotlight', '⌘ Space', '聚焦搜索') + '</div>' +
+      '<div class="grp tail">' + sk('page', '⌘', '返回', 'page on', false, '返回 Agent 快捷键') + '</div>' +
+      '</div>';
   }
-  later(sess, 900, () => sess.log.push({ t: 'tool', name: 'Read', arg: 'Apps/TransportLab/Sources/MobileInteraction/DuoMacKeyboard.swift', out: 'Read 116 lines' }));
-  later(sess, 2000, () => sess.log.push({ t: 'tool', name: 'Update', arg: 'DuoMacKeyboard.swift', out: 'Updated with 24 additions and 9 removals' }));
-  later(sess, 3100, () => ask(sess, { tool: 'Bash command', cmd: 'xcodebuild test -scheme TransportLab', desc: '运行 iOS 单元测试', family: 'xcodebuild' }));
+  return '<div class="srow">' +
+    '<div class="grp" style="--n:3">' + sk('esc', 'esc', '中断', 'esc', true) + sk('stab', '⇧⇥', '模式') + sk('ctrlc', '⌃C', '清空') + '</div>' +
+    '<div class="grp" style="--n:3"><div class="pair">' + sk('up', '↑', '上', '', false, '上') + sk('down', '↓', '下', '', false, '下') + '</div>' + sk('tab', '⇥', '补全') + '</div>' +
+    '<div class="grp" style="--n:3">' + sk('/', '/', '命令', '', true) + sk('@', '@', '文件', '', true) + sk('newline', '⇧↵', '换行') + '</div>' +
+    '<div class="grp tail">' + sk('page', '⌘', '组合键', 'page', false, 'Mac 组合键') + '</div>' +
+    '</div>';
 }
-function ask(sess, a) {
-  if (sess.allow.has(a.family)) { sess.log.push({ t: 'tool', name: 'Bash', arg: a.cmd, out: '' }); return afterApprove(sess, a); }
-  sess.ask = a; sess.choice = 0; sess.state = 'approval';
-  if (sess !== cur() || S.exited) sess.seen = false;
-  if (sess !== cur()) toastAgent(sess);
-}
-function answer(n) {
-  const sess = cur(); const a = sess.ask; if (!a) return;
-  sent(String(n));
-  sess.ask = null;
-  if (n === 3) {
-    sess.log.push({ t: 'note', html: '<span class="warn">✗ 已拒绝。</span><span class="muted">告诉 ' + esc(sess.agent) + ' 应该怎么做。</span>' });
-    sess.state = 'idle';
-    render();
-    focusDraft('告诉 ' + sess.agent + ' 换个做法…');
-    return;
-  }
-  if (n === 2) sess.allow.add(a.family);
-  sess.log.push({ t: 'tool', name: a.tool === 'Bash command' ? 'Bash' : a.tool, arg: a.cmd, out: '' });
-  sess.state = 'running';
-  afterApprove(sess, a);
-  render();
-}
-function afterApprove(sess, a) {
-  sess.state = 'running';
-  if (sess.agent === 'Codex') {
-    later(sess, 1300, () => { sess.log[sess.log.length - 1].out = 'Applied migration 20261202_add_sessions'; });
-    later(sess, 2300, () => finish(sess, 'Sessions table is live. 3 files changed.'));
-    return;
-  }
-  later(sess, 1400, () => { sess.log[sess.log.length - 1].out = '** TEST SUCCEEDED ** · 42 tests'; });
-  later(sess, 2400, () => finish(sess, '改好了：操作条按状态分组，测试全部通过。改动在 DuoMacKeyboard.swift。'));
-}
-function finish(sess, text) { sess.log.push({ t: 'text', text }); done(sess); }
-function done(sess) { sess.state = 'idle'; sess.ask = null; sess.justDone = true; }
-function interrupt(hard) {
-  const sess = cur();
-  clearTimers(sess);
-  sent(hard ? '⌃C' : 'esc');
-  sess.ask = null; sess.state = 'idle';
-  sess.log.push({ t: 'note', html: '<span class="bad">⎿ Interrupted by user</span><span class="muted"> · 想让 ' + esc(sess.agent) + ' 怎么做？</span>' });
-  render();
+function keyboard() {
+  const letters = r => [...r].map(c => k(c, S.shift ? c.toUpperCase() : c, S.mods.size ? 'lit' : '')).join('');
+  return shortcutRow() +
+    '<div class="krow">' + letters('qwertyuiop') + '</div>' +
+    '<div class="krow"><span class="half"></span>' + letters('asdfghjkl') + '<span class="half"></span></div>' +
+    '<div class="krow">' + k('shift', '⇧', 'fn w15' + (S.shift ? ' lit' : ''), 'shift') + '<span class="half" style="flex-grow:.2"></span>' + letters('zxcvbnm') + '<span class="half" style="flex-grow:.2"></span>' + k('bksp', '⌫', 'fn w15', '删除') + '</div>' +
+    '<div class="krow">' + k('123', '123', 'fn w15') + k('globe', GLOBE, 'fn', 'Mac 输入法') + k(' ', '', 'wsp', '空格') + k('mic', MIC, 'fn', '听写') + k('enter', '↵', 'go w15', '回车') + '</div>' +
+    '<div class="dock"><div class="apps">' +
+      '<span class="app" style="background:linear-gradient(100deg,#3b8df6 50%,#9fd0ff 50%)"><span>☺</span></span>' +
+      '<span class="app" style="background:radial-gradient(#fff 30%,#3a9cf5 32%)"><span style="color:#e33">✦</span></span>' +
+      '<span class="app" style="background:linear-gradient(#ffd23f 28%,#fffbea 28%)"></span>' +
+      '<span class="app" style="background:conic-gradient(#f9a03f,#f45b69,#a05cf5,#3fa7f5,#5fd068,#f9a03f)"></span>' +
+      '<span class="app" style="background:repeating-linear-gradient(#fff 0 .5em,#f1c9c9 .5em .58em)"></span>' +
+      '<span class="app" style="background:#3a3a3c"><span>±</span></span>' +
+      '<span class="app run" style="background:#111"><span style="font-family:var(--mono);font-size:1.1em">&gt;_</span></span>' +
+    '</div><span class="gear" aria-label="设置"><span>⚙︎</span></span></div>';
 }
 
-/* ---------------- slash menu ---------------- */
-function openSlash() { const s = cur(); s.state = 'slash'; s.menu = 0; sent('/'); render(); }
-function moveMenu(d) {
-  const s = cur();
-  if (s.state === 'slash') s.menu = (s.menu + d + SLASH.length) % SLASH.length;
-  if (s.state === 'approval') s.choice = (s.choice + d + 3) % 3;
-  sent(d < 0 ? '↑' : '↓'); render();
-}
-function pickSlash(i) {
-  const s = cur(); const [cmd] = SLASH[i ?? s.menu];
-  sent('↵');
-  s.state = 'idle';
-  if (cmd === '/clear') { s.log = [{ t: 'note', html: '<span class="muted">(no content)</span>' }]; }
-  else if (cmd === '/compact') {
-    s.log.push({ t: 'user', text: '/compact' }); s.state = 'running'; s.started = Date.now();
-    later(s, 1600, () => { s.log.push({ t: 'note', html: '<span class="muted">⎿ Compacted · 保留了 6 条要点</span>' }); s.state = 'idle'; });
-  } else if (cmd === '/model') { s.log.push({ t: 'user', text: '/model' }); s.log.push({ t: 'note', html: '<span class="muted">⎿ 当前模型：Opus · 用 ↑ ↓ 选择</span>' }); }
-  else { s.log.push({ t: 'user', text: cmd }); s.log.push({ t: 'note', html: '<span class="muted">⎿ ' + esc(SLASH.find(x => x[0] === cmd)[1]) + '…</span>' }); }
-  render();
-}
-function cancelMenu() { const s = cur(); s.state = 'idle'; sent('esc'); render(); }
-
-/* ---------------- background notice ---------------- */
-function toastAgent(sess) {
-  $('sentKey').textContent = '';
-  $('sent').firstChild.textContent = sess.agent + ' · ' + sess.project + ' 在等你批准';
-  $('sent').classList.add('show');
-  clearTimeout(sentTimer);
-  sentTimer = setTimeout(() => { $('sent').classList.remove('show'); $('sent').firstChild.textContent = '发送到 Mac'; }, 2600);
-}
-
-/* ---------------- render: tabs ---------------- */
-function statusOf(sess) {
-  if (sess.state === 'approval') return 'approval';
-  if (sess.state === 'running') return 'running';
-  if (sess.justDone) return 'done';
-  return 'idle';
-}
-function renderTabs() {
-  $('tablist').innerHTML = Object.entries(S.sessions).map(([id, s]) => {
-    const st = statusOf(s);
-    const why = st === 'approval' && id !== S.active ? '<span class="why">等你</span>' : '';
-    const label = { running: '运行中', approval: '等待批准', done: '已完成', idle: '空闲' }[st];
-    return '<button class="tab" role="tab" data-tab="' + id + '" aria-selected="' + (id === S.active) + '" aria-label="' + esc(s.agent + ' ' + s.project + '，' + label) + '">' +
-      '<span class="dot ' + st + '"></span><b>' + esc(s.agent) + '</b><span class="proj">' + esc(s.project) + '</span>' + why + '</button>';
-  }).join('');
-}
-
-/* ---------------- render: terminal ---------------- */
-const FRAMES = '✶✸✹✺✹✷';
-function renderTerm() {
-  const s = cur();
-  $('termTitle').textContent = s.bin + ' — ' + s.project + ' — 96×36';
-  const out = [];
-  if (s.kind === 'shell') {
-    s.log.forEach(l => out.push('<div class="ln">' + l.html + '</div>'));
-    out.push('<div class="ln"><span class="ok">➜</span>  <span class="blue">web</span> <span class="caret" style="display:inline-block;width:.55em;height:1.1em;vertical-align:-.2em;background:#c9cdc8"></span></div>');
-    $('termBody').innerHTML = out.join('');
-    return;
-  }
-  const dotc = s.agent === 'Codex' ? 'blue' : 'acc';
-  s.log.forEach(l => {
-    if (l.t === 'user') out.push('<div class="ln user">&gt; ' + esc(l.text) + '</div>');
-    else if (l.t === 'tool') {
-      out.push('<div class="ln"><span class="' + dotc + '">⏺</span> <span class="bold">' + esc(l.name) + '</span>(' + esc(l.arg) + ')</div>');
-      if (l.out) out.push('<div class="ln muted">  ⎿  ' + esc(l.out) + '</div>');
-      else out.push('<div class="ln muted">  ⎿  Running…</div>');
-    }
-    else if (l.t === 'text') out.push('<div class="ln"><span class="' + dotc + '">⏺</span> ' + esc(l.text) + '</div>');
-    else if (l.t === 'note') out.push('<div class="ln">  ' + l.html + '</div>');
-    out.push('<div class="gap"></div>');
-  });
-  if (s.state === 'running') {
-    const sec = Math.max(1, Math.round((Date.now() - s.started) / 1000));
-    const f = FRAMES[Math.floor(Date.now() / 160) % FRAMES.length];
-    out.push('<div class="ln"><span class="spin">' + f + '</span> <span class="' + dotc + '">' + (s.agent === 'Codex' ? 'Working' : 'Thinking') + '…</span> <span class="muted">(' + sec + 's · esc to interrupt)</span></div>');
-  }
-  if (s.state === 'approval' && s.ask) {
-    const a = s.ask;
-    const opts = ['Yes', 'Yes, and don\'t ask again for ' + a.family + ' commands', 'No, and tell ' + s.agent + ' what to do differently (esc)'];
-    out.push('<div class="askbox"><div class="ln warn bold">' + esc(a.tool) + '</div><div class="ln cmd">' + esc(a.cmd) + '<br><span class="muted">' + esc(a.desc) + '</span></div>' +
-      '<div class="ln">Do you want to proceed?</div>' +
-      opts.map((o, i) => '<button class="opt' + (i === s.choice ? ' sel' : '') + '" data-opt="' + (i + 1) + '">' + (i + 1) + '. ' + esc(o) + '</button>').join('') + '</div>');
+/* ---------- terminal ---------- */
+function terminal() {
+  const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  let html = '<h4>OpenAI Codex</h4><div class="log">' + S.log.slice(-6).map(l => `<div class="${l.u ? 'u' : ''}">${esc(l.t)}</div>`).join('') + '</div>';
+  html += '<div class="prompt">' + esc(S.prompt) + '<span class="caret"></span></div>';
+  if (S.menu) {
+    const items = S.menu.type === 'slash' ? SLASH : FILES;
+    html += '<div class="menu">' + items.map((it, i) => `<div class="${i === S.menu.idx ? 'sel' : ''}">${it[0]}<small>${it[1]}</small></div>`).join('') + '</div>';
   } else {
-    out.push('<div class="promptbox">&gt; ' + (s.state === 'slash' ? '/' : '') + '<span class="caret"></span></div>');
-    if (s.state === 'slash') {
-      out.push('<div class="menu">' + SLASH.map(([c, d], i) => '<button class="opt' + (i === s.menu ? ' sel' : '') + '" data-slash="' + i + '"><b>' + c + '</b><span class="muted">' + esc(d) + '</span></button>').join('') + '</div>');
-    } else {
-      out.push('<div class="footer"><span>' + esc(MODES[s.mode].footer) + '</span><span>' + (s.agent === 'Codex' ? 'gpt-5 · 63% context left' : 'Opus · 71% context left') + '</span></div>');
-    }
+    html += `<div class="foot"><span class="mode ${S.mode ? 'on' : ''}">模式：${MODES[S.mode]}</span><span>gpt-5 · 68% context</span></div>`;
   }
-  $('termBody').innerHTML = out.join('');
-}
-
-/* ---------------- render: action strip ---------------- */
-function chip(o) {
-  const cls = ['chip', o.cls || ''].join(' ');
-  return '<button class="' + cls + '" data-act="' + o.act + '"' + (o.aria ? ' aria-label="' + esc(o.aria) + '"' : '') + '>' +
-    (o.glyph ? '<span class="glyph">' + esc(o.glyph) + '</span>' : '') + (o.label ? '<span>' + esc(o.label) + '</span>' : '') +
-    (o.kbd ? '<kbd>' + esc(o.kbd) + '</kbd>' : '') + '</button>';
-}
-function renderChips() {
-  const s = cur();
-  let ctx = '', html = '';
-  if (s.kind === 'shell') {
-    ctx = '终端';
-    html = [
-      chip({ act: 'ctrlc', label: '中断', kbd: '⌃C', cls: 'stop' }),
-      chip({ act: 'up', glyph: '↑', label: '上一条' }),
-      chip({ act: 'tab', label: '补全', kbd: '⇥' }),
-      chip({ act: 'clear', label: '清屏', kbd: '⌃L' })
-    ].join('');
-  } else if (s.state === 'running') {
-    ctx = '<span class="dot running"></span>' + esc(s.agent) + ' 在工作';
-    html = [
-      chip({ act: 'stop', label: '停止', kbd: 'esc', cls: 'stop', aria: '停止，长按发送 Control C' }),
-      chip({ act: 'steer', label: '补充说明' }),
-      chip({ act: 'verbose', label: '详情', kbd: '⌃O', cls: S.verbose ? 'on' : '' })
-    ].join('');
-  } else if (s.state === 'approval') {
-    ctx = '<span class="dot approval"></span>要运行 <code>' + esc(s.ask.family) + '</code>';
-    html = '<div class="answers">' +
-      '<button class="answer yes" data-ans="1"><span class="n">1</span><span class="lbl">允许一次</span></button>' +
-      '<button class="answer" data-ans="2"><span class="n">2</span><span class="lbl">总是允许<span class="sub">' + esc(s.ask.family) + ' *</span></span></button>' +
-      '<button class="answer" data-ans="3"><span class="n">3</span><span class="lbl">不，换个做法</span></button></div>';
-  } else if (s.state === 'slash') {
-    ctx = '选择命令';
-    html = [
-      chip({ act: 'up', glyph: '↑', cls: 'icon', aria: '上移' }),
-      chip({ act: 'down', glyph: '↓', cls: 'icon', aria: '下移' }),
-      chip({ act: 'pick', label: '执行', kbd: '↵', cls: 'primary' }),
-      chip({ act: 'tab', label: '补全', kbd: '⇥' }),
-      chip({ act: 'cancel', label: '取消', kbd: 'esc' })
-    ].join('');
-  } else {
-    ctx = '';
-    html = [
-      chip({ act: 'slash', glyph: '/', label: '命令' }),
-      chip({ act: 'at', glyph: '@', label: '文件' }),
-      chip({ act: 'mode', label: '模式 · ' + MODES[s.mode].name, kbd: '⇧⇥', cls: s.mode ? 'on' : '' }),
-      chip({ act: 'up', glyph: '↑', label: '上一条' }),
-      chip({ act: 'image', label: '贴图', kbd: '⌃V' })
-    ].join('');
-  }
-  $('chips').innerHTML = (ctx ? '<span class="ctx' + (s.state === 'approval' ? ' ask' : '') + '">' + ctx + '</span>' : '') + html;
-}
-
-/* ---------------- render: composer ---------------- */
-function renderDock() {
-  const s = cur();
-  const d = $('draft');
-  if (!d.dataset.custom) {
-    d.placeholder = s.kind === 'shell' ? '输入命令…'
-      : s.state === 'running' ? '补充说明，' + s.agent + ' 下一步会读到…'
-      : s.state === 'approval' ? '或者直接回复，等同于选 3…'
-      : '描述你想改什么…';
-  }
-  $('send').disabled = !d.value.trim();
-  $('target').textContent = d.value.trim() ? '→ ' + s.agent : '';
-  $('hideKbd').hidden = !S.kbd;
-  $('mic').classList.toggle('listening', S.listening);
-  $('dock').classList.toggle('listening-on', S.listening);
-  d.style.height = 'auto';
-  d.style.height = Math.min(100, d.scrollHeight) + 'px';
-}
-
-/* ---------------- sheet ---------------- */
-function renderWins() {
-  const rows = Object.entries(S.sessions).map(([id, s]) =>
-    '<button class="win" data-tab="' + id + '"><span class="ic" style="background:#2c3033;color:#cfd5d0">&gt;_</span><span>终端 · ' + esc(s.bin) + '<small>' + esc(s.project) + '</small></span><span class="dot ' + statusOf(s) + '"></span></button>');
-  rows.push('<button class="win" data-win="safari"><span class="ic" style="background:#2a6fdb;color:#fff">◎</span><span>Safari<small>localhost:5173</small></span></button>');
-  rows.push('<button class="win" data-win="xcode"><span class="ic" style="background:#1e7cf2;color:#fff">⚒</span><span>Xcode<small>KKRemote.xcodeproj</small></span></button>');
-  $('wins').innerHTML = rows.join('');
-}
-
-/* ---------------- layout ---------------- */
-function layout() {
-  const stage = $('stage');
-  const ratio = { duo: 1.37, mini: 1.52 }[S.device];
-  const r = S.landscape ? ratio : 1 / ratio;
-  const w = Math.min(stage.clientWidth - 8, (stage.clientHeight - 8) * r, 1040);
-  $('device').style.width = w + 'px';
-  $('device').style.height = (w / r) + 'px';
-  const tw = $('term').clientWidth;
-  if (tw) document.documentElement.style.setProperty('--tfs', Math.max(8.5, Math.min(13, tw / 60)) + 'px');
+  return html;
 }
 
 function render() {
-  const dev = $('device');
-  dev.className = 'device ' + S.device + ' ' + (S.landscape ? 'landscape' : 'portrait');
-  $('screen').className = 'screen' + (S.kbd ? ' kbd' : '');
-  $('devDuo').setAttribute('aria-pressed', String(S.device === 'duo'));
-  $('devMini').setAttribute('aria-pressed', String(S.device === 'mini'));
-  $('oriP').setAttribute('aria-pressed', String(!S.landscape));
-  $('oriL').setAttribute('aria-pressed', String(S.landscape));
-  $('kbdLabel').textContent = S.fullKbd ? '完整 Mac 键盘（沿用 DuoMacKeyboard）' : '系统键盘 · 中文输入 / 听写';
-  $('scrim').hidden = !S.sheet;
-  $('exited').hidden = !S.exited;
-  if (S.sheet) renderWins();
-  renderTabs(); renderTerm(); renderChips(); renderDock();
-  layout();
+  $('vOld').setAttribute('aria-pressed', String(S.version === 'old'));
+  $('vNew').setAttribute('aria-pressed', String(S.version === 'new'));
+  const kb = keyboard();
+  $('kbS').innerHTML = kb; $('kbB').innerHTML = kb;
+  $('tty').innerHTML = terminal();
+  $('sub').textContent = S.version === 'old'
+    ? '原版：13 个键一样大，地球和麦克风与底行重复。'
+    : S.page === 'mac' ? '⌘ 页：Mac 组合键。粘滞修饰键点一下，只作用于下一个按键。' : '四组：控制 Agent、选择、输入、Mac 组合键。地球和麦克风只留在底行。';
+  $('ann').innerHTML = '';
+  $('table').hidden = S.version === 'old';
 }
 
-/* ---------------- actions ---------------- */
-function focusDraft(ph) {
-  const d = $('draft');
-  if (ph) { d.placeholder = ph; d.dataset.custom = '1'; }
-  d.focus();
+/* ---------- key handling ---------- */
+let tt;
+function toast(text) {
+  for (const id of ['toastS', 'toastB']) { $(id).innerHTML = '发给 Mac<kbd>' + text + '</kbd>'; $(id).classList.add('show'); }
+  clearTimeout(tt); tt = setTimeout(() => { $('toastS').classList.remove('show'); $('toastB').classList.remove('show'); }, 900);
 }
-function setTab(id) {
-  S.active = id; const s = cur(); s.seen = true; s.justDone = false; S.sheet = false;
-  $('draft').dataset.custom = '';
-  render();
-}
-function sendDraft() {
-  const d = $('draft'); const text = d.value.trim(); if (!text) return;
-  const s = cur();
-  d.value = ''; d.dataset.custom = '';
-  sent(text.includes('\n') ? '粘贴 ' + text.split('\n').length + ' 行 + ↵' : '粘贴 + ↵');
-  if (s.kind === 'shell') { s.log.push({ t: 'raw', html: '<span class="ok">➜</span>  <span class="blue">web</span> ' + esc(text) }); }
-  else if (s.state === 'approval') { s.ask = null; s.log.push({ t: 'user', text }); clearTimers(s); startRunAfterSteer(s); }
-  else if (s.state === 'running') { s.log.push({ t: 'note', html: '<span class="muted">↳ 已排队：</span>' + esc(text) }); }
-  else startRun(s, text);
-  render();
-}
-function startRunAfterSteer(s) {
-  s.state = 'running'; s.started = Date.now();
-  later(s, 1800, () => finish(s, '好的，按你的说法改了，没有再跑这个命令。'));
-}
-
-$('chips').addEventListener('click', e => {
-  const ans = e.target.closest('[data-ans]');
-  if (ans) return answer(Number(ans.dataset.ans));
-  const b = e.target.closest('[data-act]'); if (!b) return;
-  const s = cur();
-  switch (b.dataset.act) {
-    case 'slash': return openSlash();
-    case 'at': sent('@'); $('draft').value += '@'; focusDraft(); renderDock(); return;
-    case 'mode': s.mode = (s.mode + 1) % MODES.length; sent('⇧⇥'); return render();
-    case 'up': if (s.state === 'slash') return moveMenu(-1); sent('↑');
-      if (s.kind === 'agent') { const last = [...s.log].reverse().find(l => l.t === 'user'); if (last) { $('draft').value = last.text; renderDock(); } }
-      return;
-    case 'down': return moveMenu(1);
-    case 'pick': return pickSlash();
-    case 'cancel': return cancelMenu();
-    case 'tab': sent('⇥'); if (s.state === 'slash') return pickSlash(); return;
-    case 'stop': return interrupt(false);
-    case 'steer': return focusDraft('补充说明，' + s.agent + ' 下一步会读到…');
-    case 'verbose': S.verbose = !S.verbose; sent('⌃O'); return render();
-    case 'image': sent('图片 → ⌃V'); s.log.push({ t: 'note', html: '<span class="muted">[Image #1] 已粘贴截图 · 1170×2532</span>' }); return render();
-    case 'ctrlc': sent('⌃C'); s.log.push({ t: 'raw', html: '<span class="muted">^C</span>' }); return render();
-    case 'clear': sent('⌃L'); s.log = []; return render();
+function openMenu(type) { S.menu = { type, idx: 0 }; }
+function items() { return S.menu.type === 'slash' ? SLASH : FILES; }
+function submit() {
+  if (S.menu) {
+    const [name] = items()[S.menu.idx];
+    if (S.menu.type === 'slash') { S.log.push({ t: '› ' + name, u: true }, { t: '• ' + items()[S.menu.idx][1] + '…' }); S.prompt = ''; }
+    else S.prompt = S.prompt.replace(/@\S*$/, name + ' ');
+    S.menu = null; return;
   }
-});
-/* long-press Stop → ⌃C */
-let pressTimer;
-$('chips').addEventListener('pointerdown', e => {
-  const b = e.target.closest('[data-act="stop"]'); if (!b) return;
-  pressTimer = setTimeout(() => { pressTimer = 'fired'; interrupt(true); }, 550);
-});
-$('chips').addEventListener('pointerup', () => { if (pressTimer !== 'fired') clearTimeout(pressTimer); });
-$('chips').addEventListener('click', e => { if (pressTimer === 'fired' && e.target.closest('[data-act="stop"]')) { e.stopImmediatePropagation(); pressTimer = null; } }, true);
+  if (S.prompt.trim()) { S.log.push({ t: '› ' + S.prompt, u: true }, { t: '• 收到，开始处理。' }); S.prompt = ''; }
+}
 
-$('termBody').addEventListener('click', e => {
-  const o = e.target.closest('[data-opt]'); if (o) return answer(Number(o.dataset.opt));
-  const m = e.target.closest('[data-slash]'); if (m) return pickSlash(Number(m.dataset.slash));
-});
-$('tablist').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) setTab(t.dataset.tab); });
-$('wins').addEventListener('click', e => {
-  const t = e.target.closest('[data-tab]'); if (t) return setTab(t.dataset.tab);
-  if (e.target.closest('[data-win]')) { S.sheet = false; render(); sent('切换窗口'); }
-});
-$('macBtn').onclick = () => { S.sheet = true; render(); };
-$('scrim').addEventListener('click', e => { if (e.target === $('scrim')) { S.sheet = false; render(); } });
-document.querySelectorAll('[data-mac]').forEach(b => b.onclick = () => { S.sheet = false; render(); sent(b.dataset.mac); });
-$('fullKbd').onclick = () => { S.sheet = false; S.fullKbd = true; S.kbd = true; render(); };
-$('exitFull').onclick = () => { S.sheet = false; S.exited = true; S.kbd = false; render(); };
-$('reenter').onclick = () => { S.exited = false; render(); };
+function press(key) {
+  const label = { esc: 'esc', stab: '⇧⇥', ctrlc: '⌃C', up: '↑', down: '↓', tab: '⇥', newline: '⇧↵', enter: '↵', bksp: '⌫', spotlight: '⌘ Space', globe: '⌃ Space', ' ': 'space',
+    'cmd-c': '⌘C', 'cmd-v': '⌘V', 'cmd-z': '⌘Z', 'cmd-k': '⌘K' }[key];
+  if (key === 'page') { S.page = S.page === 'mac' ? 'agent' : 'mac'; S.mods.clear(); return render(); }
+  if (key.startsWith('m-')) { const m = key.slice(2); S.mods.has(m) ? S.mods.delete(m) : S.mods.add(m); return render(); }
+  if (key === 'shift') { S.shift = !S.shift; return render(); }
+  if (key === '123' || key === 'mic') return;
 
-$('draft').addEventListener('focus', () => { S.kbd = true; S.fullKbd = false; render(); });
-$('draft').addEventListener('input', renderDock);
-$('draft').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); sendDraft(); }
-});
-$('dock').addEventListener('submit', e => { e.preventDefault(); sendDraft(); });
-$('hideKbd').onclick = () => { S.kbd = false; S.fullKbd = false; $('draft').blur(); render(); };
-$('mic').onclick = () => {
-  if (S.listening) return;
-  S.listening = true; S.kbd = false; render();
-  const phrase = cur().kind === 'shell' ? 'pnpm test --watch' : '把横屏也适配一下，操作条放到右边一列';
-  let i = 0;
-  setTimeout(function type() {
-    if (i <= phrase.length) { $('draft').value = phrase.slice(0, i++); renderDock(); setTimeout(type, 45); }
-    else { S.listening = false; render(); }
-  }, 700);
-};
-
-$('devDuo').onclick = () => { S.device = 'duo'; render(); };
-$('devMini').onclick = () => { S.device = 'mini'; render(); };
-$('oriP').onclick = () => { S.landscape = false; render(); };
-$('oriL').onclick = () => { S.landscape = true; render(); };
-
-/* demo shortcuts */
-document.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => {
-  const j = b.dataset.jump;
-  S.sheet = false; S.exited = false;
-  if (j === 'shell') return setTab('shell');
-  if (j === 'codex') {
-    const c = S.sessions.codex; clearTimers(c);
-    if (S.active === 'codex') setTab('claude');
-    c.state = 'running'; c.started = Date.now() - 38000; c.ask = null; c.allow.clear(); c.justDone = false;
-    render();
-    later(c, 1500, () => ask(c, { tool: 'Bash command', cmd: 'pnpm prisma migrate dev --name add_sessions', desc: 'Apply the new schema to the dev database', family: 'prisma' }));
-    return;
+  // a letter after sticky modifiers becomes a combination
+  if (key.length === 1 && key !== ' ' && S.mods.size) {
+    const combo = [...S.mods].map(m => ({ ctrl: '⌃', opt: '⌥', cmd: '⌘' }[m])).join('') + key.toUpperCase();
+    S.mods.clear(); toast(combo);
+    if (combo === '⌃C') S.prompt = '';
+    return render();
   }
-  const s = S.sessions.claude; clearTimers(s); s.ask = null; s.justDone = false;
-  S.active = 'claude';
-  if (j === 'idle') s.state = 'idle';
-  if (j === 'slash') { s.state = 'slash'; s.menu = 0; }
-  if (j === 'running') { s.state = 'idle'; s.allow.clear(); startRun(s, '把 Duo 键盘顶部那排按钮按 Agent 状态重新分组'); }
-  if (j === 'approval') {
-    s.allow.clear();
-    s.log.push({ t: 'user', text: '把 Duo 键盘顶部那排按钮按 Agent 状态重新分组' });
-    s.log.push({ t: 'tool', name: 'Update', arg: 'DuoMacKeyboard.swift', out: 'Updated with 24 additions and 9 removals' });
-    s.state = 'running';
-    ask(s, { tool: 'Bash command', cmd: 'xcodebuild test -scheme TransportLab', desc: '运行 iOS 单元测试', family: 'xcodebuild' });
+  toast(label || (S.shift ? key.toUpperCase() : key));
+
+  switch (key) {
+    case 'esc': S.menu = null; break;
+    case 'ctrlc': case 'cmd-k': S.prompt = ''; S.menu = null; if (key === 'cmd-k') S.log = []; break;
+    case 'stab': S.mode = (S.mode + 1) % MODES.length; break;
+    case 'up': case 'down':
+      if (S.menu) S.menu.idx = (S.menu.idx + (key === 'up' ? -1 : 1) + items().length) % items().length;
+      else if (key === 'up') { const last = [...S.log].reverse().find(l => l.u); if (last) S.prompt = last.t.slice(2); }
+      break;
+    case 'tab': if (S.menu) submit(); break;
+    case 'newline': S.prompt += '\n'; break;
+    case 'enter': submit(); break;
+    case 'bksp': S.prompt = S.prompt.slice(0, -1); if (S.menu && !/[\/@]\S*$/.test(S.prompt)) S.menu = null; break;
+    case '/': S.prompt += '/'; if (S.prompt === '/') openMenu('slash'); break;
+    case '@': S.prompt += '@'; openMenu('file'); break;
+    case 'cmd-v': S.prompt += '把 README 里的布局说明也同步一下'; break;
+    case 'cmd-c': case 'cmd-z': case 'spotlight': case 'globe': break;
+    default: S.prompt += S.shift ? key.toUpperCase() : key; S.shift = false;
   }
   render();
-});
+}
 
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && !e.isComposing) {
-    if (S.sheet) { S.sheet = false; return render(); }
-    if (document.activeElement === $('draft')) return;
-    const s = cur();
-    if (s.state === 'running') interrupt(false);
-    else if (s.state === 'slash') cancelMenu();
-    else if (s.state === 'approval') answer(3);
-  }
-});
+for (const id of ['kbS', 'kbB']) {
+  $(id).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) press(b.dataset.k); });
+}
+$('vOld').onclick = () => { S.version = 'old'; render(); };
+$('vNew').onclick = () => { S.version = 'new'; render(); };
 
-/* initial background agent: Codex asks for approval after a while */
-later(S.sessions.codex, 6000, () => ask(S.sessions.codex, { tool: 'Bash command', cmd: 'pnpm prisma migrate dev --name add_sessions', desc: 'Apply the new schema to the dev database', family: 'prisma' }));
-setInterval(() => { if (Object.values(S.sessions).some(s => s.state === 'running')) { renderTerm(); } }, 160);
-new ResizeObserver(layout).observe($('stage'));
+S.log = [{ t: '› 看一下 mini pad 的全屏布局', u: true }, { t: '• 已读取 docs/design/mini-pad/README.md' }];
+S.prompt = '/'; openMenu('slash');
 render();
 </script>
 </body>
