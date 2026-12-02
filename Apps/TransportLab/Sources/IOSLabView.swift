@@ -87,8 +87,9 @@ struct IOSLabView: View {
         }
         .background {
             if isPhone {
-                edgeAppearance.background.ignoresSafeArea()
-                    .background(WindowSceneBackground(color:edgeAppearance.color))
+                let backdrop = showsMiniPadWorkspace ? MiniPadPalette.surface : edgeAppearance.background
+                backdrop.ignoresSafeArea()
+                    .background(WindowSceneBackground(color: backdrop))
                     .allowsHitTesting(false)
             }
         }
@@ -351,7 +352,10 @@ struct IOSLabView: View {
         }.scrollBounceBehavior(.basedOnSize).scrollDisabled(fullscreen)
     }
 
-    private var videoSurround: Color { (usesDuoLayout || usesMiniPad) ? .black : edgeAppearance.background }
+    private var videoSurround: Color {
+        if showsMiniPadWorkspace { return MiniPadPalette.surface }
+        return usesDuoLayout ? .black : edgeAppearance.background
+    }
 
     private var streamContent: some View {
         ZStack {
@@ -661,7 +665,12 @@ struct IOSLabView: View {
             Section {
                 LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")
             }
-        }.scrollDismissesKeyboard(.interactively)
+        }
+        .scrollContentBackground(.hidden)
+        .background(MiniPadPalette.surface)
+        .presentationBackground(MiniPadPalette.surface)
+        .preferredColorScheme(.light)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var settings: some View {

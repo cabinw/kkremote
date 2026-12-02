@@ -1,6 +1,14 @@
 #if os(iOS)
 import SwiftUI
 
+enum MiniPadPalette {
+    static let surface = Color(.sRGB, white: 245 / 255, opacity: 1)
+    static let secondarySurface = Color(.sRGB, white: 235 / 255, opacity: 1)
+    static let primaryText = Color(.sRGB, white: 24 / 255, opacity: 1)
+    static let secondaryText = Color(.sRGB, white: 96 / 255, opacity: 1)
+    static let edge = Color.black.opacity(0.10)
+}
+
 struct MiniPadStartView: View {
     let hostName: String
     var notice: String? = nil
@@ -26,14 +34,14 @@ struct MiniPadStartView: View {
                 HStack(spacing: 4) {
                     Text("Connect to a Mac")
                         .font(.title3.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(MiniPadPalette.primaryText)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     Button(action: settings) {
                         Image(systemName: "gearshape")
                             .font(.system(size: 17, weight: .regular))
-                            .foregroundStyle(Color(white: 0.68))
+                            .foregroundStyle(MiniPadPalette.secondaryText)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -52,29 +60,29 @@ struct MiniPadStartView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(verbatim: title)
                                     .font(.headline)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(MiniPadPalette.primaryText)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Text("Mac desktop")
                                     .font(.subheadline)
-                                    .foregroundStyle(Color(white: 0.70))
+                                    .foregroundStyle(MiniPadPalette.secondaryText)
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "arrow.right")
                                 .font(.body.weight(.medium))
-                                .foregroundStyle(Color(white: 0.76))
+                                .foregroundStyle(MiniPadPalette.secondaryText)
                                 .accessibilityHidden(true)
                         }
                         .padding(.horizontal, 15)
                         .padding(.vertical, 12)
-                        .background(Color(red: 0.118, green: 0.12, blue: 0.138))
+                        .background(.white)
                     }
                     .frame(width: side, height: side)
-                    .background(Color(red: 0.050, green: 0.040, blue: 0.072))
+                    .background(MiniPadPalette.secondarySurface)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(.white.opacity(0.13), lineWidth: 1)
+                            .strokeBorder(MiniPadPalette.edge, lineWidth: 1)
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
@@ -87,15 +95,14 @@ struct MiniPadStartView: View {
                 if let notice, !notice.isEmpty {
                     Text(verbatim: notice)
                         .font(.footnote)
-                        .foregroundStyle(Color(white: 0.72))
+                        .foregroundStyle(MiniPadPalette.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(width: side)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(.black)
-        .preferredColorScheme(.dark)
+        .background(MiniPadPalette.surface)
     }
 }
 
@@ -104,7 +111,7 @@ private struct MacCardButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .brightness(configuration.isPressed ? 0.06 : 0)
+            .brightness(configuration.isPressed ? -0.035 : 0)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
     }
@@ -114,12 +121,8 @@ private struct MacCardButtonStyle: ButtonStyle {
 private struct MacCardArtwork: View {
     var body: some View {
         Canvas { context, size in
-            let bounds = CGRect(origin: .zero, size: size)
             let violet = Color(red: 0.68, green: 0.53, blue: 0.95)
             let gold = Color(red: 0.99, green: 0.65, blue: 0.46)
-            context.fill(Path(bounds), with: .radialGradient(
-                Gradient(colors: [Color(red: 0.14, green: 0.11, blue: 0.20), Color(red: 0.052, green: 0.047, blue: 0.072)]),
-                center: CGPoint(x: bounds.midX, y: bounds.midY), startRadius: 0, endRadius: size.width * 0.58))
 
             let width = min(size.width * 0.68, size.height * 1.22)
             guard width > 0 else { return }

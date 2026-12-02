@@ -250,8 +250,8 @@ struct MiniPadTrackpad: UIViewRepresentable {
             accessibilityHint = "Use the right pad to move, tap, or hold and drag. Slide slowly on the left pad for precision, or flick to travel. Touch the pad to stop. Hold left and slide right to scroll. Hold right and slide left vertically to zoom."
             accessibilityTraits = [.allowsDirectInteraction]
             for panel in [auxiliary, primary] {
-                panel.backgroundColor = UIColor(red: 233 / 255, green: 235 / 255, blue: 238 / 255, alpha: 1).cgColor
-                panel.borderColor = UIColor(red: 174 / 255, green: 181 / 255, blue: 190 / 255, alpha: 1).cgColor
+                panel.backgroundColor = UIColor(MiniPadPalette.secondarySurface).cgColor
+                panel.borderColor = UIColor(MiniPadPalette.edge).cgColor
                 panel.borderWidth = 1
                 panel.cornerRadius = 13
                 panel.cornerCurve = .continuous

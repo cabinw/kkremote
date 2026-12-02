@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import XCTest
 
 /// Uses the active display and hinge. The physical test uses existing connection settings.
@@ -7,6 +8,9 @@ final class MiniPadWorkspaceTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
+        #if targetEnvironment(simulator)
+        XCUIDevice.shared.orientation = .portrait
+        #endif
         app.launchArguments = ["--viewer-ui-review"]
         app.launch()
         let state = app.otherElements["viewerState"]
@@ -44,28 +48,63 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["选择窗口或桌面"].exists)
     }
 
-    /// Sample only the connection surface, so the keyboard and system chrome cannot count as ink.
-    private func hasVisibleInk() -> Bool {
-        guard grid.exists, let snapshot = grid.screenshot().image.cgImage else { return false }
-        let width = 256
-        let height = 256
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        return pixels.withUnsafeMutableBytes { bytes in
-            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height,
-                                          bitsPerComponent: 8, bytesPerRow: width * 4,
+    /// Sample app-rendered pixels independently of Retina scale or screenshot color profile.
+    private func samplePixels(_ shot: XCUIScreenshot) -> [UInt8] {
+        // ImageIO applies the screen orientation before the normalized sampling grid is drawn.
+        guard let source = CGImageSourceCreateWithData(shot.pngRepresentation as CFData, nil),
+              let snapshot = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 768
+              ] as CFDictionary) else { return [] }
+        var pixels = [UInt8](repeating: 0, count: 256 * 256 * 4)
+        let rendered = pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: 256, height: 256,
+                                          bitsPerComponent: 8, bytesPerRow: 256 * 4,
                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                           bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
             else { return false }
-            context.draw(snapshot, in: CGRect(x: 0, y: 0, width: width, height: height))
-            var ink = 0
-            var paper = 0
-            for i in stride(from: 0, to: bytes.count, by: 4) {
-                let r = Int(bytes[i]), g = Int(bytes[i + 1]), b = Int(bytes[i + 2])
-                if r < 212 && g < 214 && b > r + 4 { ink += 1 }
-                if r > 224 && g > 215 && b > 195 { paper += 1 }
-            }
-            return ink >= 12 && paper > width * height / 3
+            context.draw(snapshot, in: CGRect(x: 0, y: 0, width: 256, height: 256))
+            return true
         }
+        return rendered ? pixels : []
+    }
+
+    private func expectPageAndKeyboardShareBackground(_ screenshot: XCUIScreenshot) {
+        let pixels = samplePixels(screenshot)
+        XCTAssertFalse(pixels.isEmpty)
+        guard !pixels.isEmpty else { return }
+        // Upper viewport gutter, keyboard gutter and lower safe area, away from keycaps.
+        for (x, y) in [(50, 2), (2, 213), (64, 253)] {
+            // Sample the upper margin and lower control gutters outside illuminated cells.
+            let matches = ((y - 2)...(y + 2)).filter { row in
+                let start = (row * 256 + x) * 4
+                return pixels[start..<(start + 3)].allSatisfy { abs(Int($0) - 245) <= 2 }
+            }
+            XCTAssertGreaterThanOrEqual(matches.count, 3, "Expected #F5F5F5 in the gutter at (\(x), \(y))")
+        }
+    }
+
+    private func hasVisibleInk() -> Bool {
+        guard grid.exists else { return false }
+        let pixels = samplePixels(grid.screenshot())
+        var ink = 0
+        var paper = 0
+        var left = 0, right = 0, top = 0, bottom = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
+            if r < 212 && g < 214 && b > r + 4 { ink += 1 }
+            if min(r, g, b) >= 242 && max(r, g, b) <= 248 { paper += 1 }
+            if r < 240 && b > r + 2 {
+                let x = i / 4 % 256, y = i / 4 / 256
+                if x < 32 { left += 1 }
+                if x >= 224 { right += 1 }
+                if y < 32 { top += 1 }
+                if y >= 224 { bottom += 1 }
+            }
+        }
+        // A centered landscape thumbnail leaves these outer strips empty in portrait.
+        return ink >= 12 && paper > 256 * 256 / 3 && min(left, right, top, bottom) > 24
     }
 
     func testLaunchShowsCenteredSquareMacCardAndConnectionSettings() {
@@ -93,14 +132,18 @@ final class MiniPadWorkspaceTests: XCTestCase {
     func testUnreachableReviewMacReturnsToStart() throws {
         // Use only the reserved .invalid test destination in an isolated simulator build.
         try XCTSkipUnless(card.label.contains("mini-pad-review.invalid"), "Requires the offline simulator profile")
-        let start = XCTAttachment(screenshot: app.screenshot())
+        let startShot = XCUIScreen.main.screenshot()
+        let start = XCTAttachment(screenshot: startShot)
         start.name = "Mini Pad start"
         start.lifetime = .keepAlways
         add(start)
+        expectPageAndKeyboardShareBackground(startShot)
         card.tap()
         expectDirectEntrance()
         XCTAssertTrue(app.buttons["miniPadKey-q"].exists)
-        let pending = XCTAttachment(screenshot: app.screenshot())
+        let pendingShot = XCUIScreen.main.screenshot()
+        expectPageAndKeyboardShareBackground(pendingShot)
+        let pending = XCTAttachment(screenshot: pendingShot)
         pending.name = "Mini Pad keyboard and connection grid"
         pending.lifetime = .keepAlways
         add(pending)
@@ -109,6 +152,23 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertFalse(grid.exists)
         XCTAssertFalse(app.buttons["miniPadKey-q"].exists)
         XCTAssertEqual(metadata(app.otherElements["viewerState"])["running"] as? Bool, false)
+    }
+
+    func testWaitingGridFitsLandscapeAfterRotation() throws {
+        try XCTSkipUnless(card.label.contains("mini-pad-review.invalid"), "Requires the offline simulator profile")
+        card.tap()
+        expectDirectEntrance()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let landscape = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height && self.hasVisibleInk() }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: nil)], timeout: 5),
+                       .completed, "The waiting dots should reach all four edges after rotation")
+        let shot = XCUIScreen.main.screenshot()
+        let landscapeShot = XCTAttachment(screenshot: shot)
+        landscapeShot.name = "Mini Pad landscape"
+        landscapeShot.lifetime = .keepAlways
+        add(landscapeShot)
+        expectPageAndKeyboardShareBackground(shot)
     }
 
     func testSettingsConnectImmediatelyEntersInk() throws {

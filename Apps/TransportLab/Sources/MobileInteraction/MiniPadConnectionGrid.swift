@@ -25,7 +25,7 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
         controller.add(context.coordinator, name: "kkConnect")
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.isOpaque = false
-        web.backgroundColor = UIColor(red: 243/255, green: 237/255, blue: 225/255, alpha: 1)
+        web.backgroundColor = UIColor(MiniPadPalette.surface)
         web.scrollView.backgroundColor = .clear
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.isScrollEnabled = false
@@ -54,8 +54,7 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
 
     final class Surface: UIView {
         let web: WKWebView
-        let cover = UIView()
-        private let dots = UIImageView(image: UIImage(named: "MiniPadInkStart"))
+        let cover = InkStartView()
 
         init(web: WKWebView) {
             self.web = web
@@ -66,7 +65,6 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             addSubview(web)
             cover.backgroundColor = web.backgroundColor
             cover.isAccessibilityElement = false
-            cover.addSubview(dots)
             addSubview(cover)
         }
 
@@ -76,12 +74,51 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             super.layoutSubviews()
             web.frame = bounds
             cover.frame = bounds
-            // The asset is the original renderer's t=0 grid; match its fitRect(.74, .62, -.03).
-            let width = min(bounds.width * 0.74, bounds.height * 0.62 * 1.6)
-            let height = width / 1.6
-            dots.frame = CGRect(x: (bounds.width - width) / 2,
-                                y: (bounds.height - height) / 2 - bounds.height * 0.03,
-                                width: width, height: height)
+        }
+    }
+
+    /// One color sample per original time-zero cell. Reflow and clip the samples to
+    /// round dots, using the same point pitch and centered bounds as the live canvas.
+    final class InkStartView: UIView {
+        private static let samples = UIImage(named: "MiniPadInkStart")?.cgImage
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            contentMode = .redraw
+            isOpaque = true
+        }
+
+        required init?(coder: NSCoder) { return nil }
+
+        override func draw(_ rect: CGRect) {
+            UIColor(MiniPadPalette.surface).setFill()
+            UIRectFill(rect)
+            guard let samples = Self.samples, let context = UIGraphicsGetCurrentContext() else { return }
+            let shortSide = min(bounds.width, bounds.height)
+            let inset = min(20, max(12, shortSide * 0.025))
+            let pitch = max(min(12, max(9, shortSide / 60)), max(bounds.width, bounds.height) / 128)
+            let columns = max(2, Int((bounds.width - 2 * inset) / pitch))
+            let rows = max(2, Int((bounds.height - 2 * inset) / pitch))
+            let width = CGFloat(columns) * pitch, height = CGFloat(rows) * pitch
+            let grid = CGRect(x: (bounds.width - width) / 2, y: (bounds.height - height) / 2, width: width, height: height)
+            guard let palette = CGContext(data: nil, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return }
+            palette.interpolationQuality = .none
+            palette.draw(samples, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+            guard let colors = palette.makeImage() else { return }
+            let dots = CGMutablePath()
+            let radius = pitch * 0.23
+            for row in 0..<rows {
+                for column in 0..<columns {
+                    let x = grid.minX + (CGFloat(column) + 0.5) * pitch
+                    let y = grid.minY + (CGFloat(row) + 0.5) * pitch
+                    dots.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius))
+                }
+            }
+            context.addPath(dots)
+            context.clip()
+            context.interpolationQuality = .none
+            UIImage(cgImage: colors).draw(in: grid)
         }
     }
 
@@ -147,7 +184,6 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             switch message.body as? String {
             case "ready":
                 pageReady = true
-                surface?.cover.isHidden = true
                 log.notice("Canvas ready")
             case "finished":
                 rendererEnded = true
@@ -167,6 +203,8 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
         private func endRenderer(reason: String) {
             guard web != nil, !rendererEnded, !revealed else { return }
             log.error("Canvas fallback: \(reason, privacy: .public)")
+            surface?.cover.layer.removeAllAnimations()
+            surface?.cover.alpha = 1
             surface?.cover.isHidden = false
             if !active && !started {
                 // WebKit may reclaim the preloaded process while the start card is idle.
@@ -199,6 +237,12 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             if !started {
                 started = true
                 call("window.kkConnect.start()", in: web)
+                if let cover = surface?.cover {
+                    // A cold tap and a warm tap begin with the same responsive ink field.
+                    UIView.animate(withDuration: reduced ? 0 : 0.22, animations: { cover.alpha = 0 }) { finished in
+                        if finished && cover.alpha == 0 { cover.isHidden = true }
+                    }
+                }
             }
             if sentReduced != reduced {
                 sentReduced = reduced

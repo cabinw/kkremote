@@ -66,10 +66,10 @@ final class WindowEdgeAppearance: ObservableObject {
 /// Color the owning scene's UIKit backing as well as the SwiftUI workspace.
 /// No application-wide appearance proxy and no color layer above the video.
 struct WindowSceneBackground: UIViewRepresentable {
-    let color: WindowEdgeColor
+    let color: Color
     func makeUIView(context: Context) -> BackingView { BackingView() }
     func updateUIView(_ view: BackingView, context: Context) {
-        view.sceneColor=UIColor(red:color.red,green:color.green,blue:color.blue,alpha:1)
+        view.sceneColor = UIColor(color)
         view.apply()
     }
     final class BackingView: UIView {

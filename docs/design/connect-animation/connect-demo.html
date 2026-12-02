@@ -43,6 +43,7 @@
   #drop { position: fixed; inset: 0; z-index: 5; display: none; place-items: center; background: rgba(243, 237, 225, .85);
           font-size: 16px; letter-spacing: .06em; border: 2px dashed var(--ink-dim); }
   body.dragging #drop { display: grid; }
+  html.embedded { --paper: #f5f5f5; }
   html.embedded body > :not(canvas) { display: none !important; }
 </style>
 </head>
@@ -84,13 +85,13 @@ window.addEventListener('error', e => {
   //   点阵展开 ：半调点扩张、相互融合，随即由真实画面接替
   //   放大     ：真实画面放大到正式尺寸
   // ===========================================================================
-  const COLS = 96, ROWS = 60;              // 16:10 远端屏幕
+  let COLS = 96, ROWS = 60;              // 16:10 远端屏幕
   const LOOP = 2.5;
   const CONNECT = 5.0;                     // 自动模拟：连接 5 秒后首帧到达
   const DA = 1.6, DH = 0.4, DB = 1.4, DZ = 0.8;   // 落墨成像 / 预览停留 / 点阵展开 / 放大（首帧后共 4.2s）
   const DOT = 0.5, TRAIL = 0.42, HOLD = 0.1;
 
-  const PAPER = [243, 237, 225];
+  const PAPER = embedded ? [245, 245, 245] : [243, 237, 225];
   const INK = { ambA: [40, 50, 122], ambB: [110, 42, 90], low: [30, 70, 110], spotL: [15, 20, 60], spotR: [190, 60, 40] };
 
   const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
@@ -251,41 +252,44 @@ window.addEventListener('error', e => {
     fieldOut[3] = cb * (1 - wl - wr) + INK.spotL[2] * wl + INK.spotR[2] * wr;
     return fieldOut;
   }
-  const MAXP = COLS * ROWS * 2;
-  const pCol = new Int16Array(MAXP), pRow = new Float32Array(MAXP), pT0 = new Float32Array(MAXP);
-  const pAcc = new Float32Array(MAXP), pLife = new Float32Array(MAXP), pGain = new Float32Array(MAXP);
-  let NP = 0;
-  for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) {
-    const x = (c + 0.5) / COLS, y = (r + 0.5) / ROWS, I = field(x, y)[0];
-    const wL = S(0.12, 0.55, spotL(x, y)), wR = S(0.12, 0.55, spotR(x, y));
-    let s = -0.35 + 0.85 * y, e = 0.95 + 0.45 * y;
-    s = mix(s, -0.35, wR); e = mix(e, 1.0, wR); s = mix(s, -0.6, wL); e = mix(e, 0.55, wL);
-    const nCoh = fbm(x * 5.0, y * 4.0);
-    const count = 1 + (hash(c, r, 5) < clamp(I - 0.35) * 0.5 ? 1 : 0);
-    for (let k = 0; k < count; k++) {
-      if (k === 0 && hash(c, r, 11) > Math.min(0.95, 0.3 + 0.85 * I)) continue;
-      let u = clamp((0.35 * nCoh + 0.65 * hash(c, r, 20 + k) - 0.1) / 0.8);
-      if (k === 1) u = clamp(u * 0.5 + 0.5 * hash(c, r, 31));
-      const t0 = s + (e - s) * u;
-      let life = 1.15 + 0.35 * hash(c, r, 40 + k) + 0.25 * y;
-      if (t0 > 0) life = Math.min(life, 2.45 - t0);
-      if (life < 0.4) continue;
-      pCol[NP] = c; pRow[NP] = r; pT0[NP] = t0;
-      pAcc[NP] = (7 + 6 * hash(c, r, 50 + k)) * (1 - 0.4 * wL) * (ROWS / 80);
-      pLife[NP] = life; pGain[NP] = 0.55 + 0.5 * hash(c, r, 60 + k);
-      NP++;
+  let NP, pCol, pRow, pT0, pAcc, pLife, pGain, aStart, aFall, aDrop;
+  function rebuildParticles() {
+    const MAXP = COLS * ROWS * 2;
+    pCol = new Int16Array(MAXP); pRow = new Float32Array(MAXP); pT0 = new Float32Array(MAXP);
+    pAcc = new Float32Array(MAXP); pLife = new Float32Array(MAXP); pGain = new Float32Array(MAXP);
+    NP = 0;
+    for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) {
+      const x = (c + 0.5) / COLS, y = (r + 0.5) / ROWS, I = field(x, y)[0];
+      const wL = S(0.12, 0.55, spotL(x, y)), wR = S(0.12, 0.55, spotR(x, y));
+      let s = -0.35 + 0.85 * y, e = 0.95 + 0.45 * y;
+      s = mix(s, -0.35, wR); e = mix(e, 1.0, wR); s = mix(s, -0.6, wL); e = mix(e, 0.55, wL);
+      const nCoh = fbm(x * 5.0, y * 4.0);
+      const count = 1 + (hash(c, r, 5) < clamp(I - 0.35) * 0.5 ? 1 : 0);
+      for (let k = 0; k < count; k++) {
+        if (k === 0 && hash(c, r, 11) > Math.min(0.95, 0.3 + 0.85 * I)) continue;
+        let u = clamp((0.35 * nCoh + 0.65 * hash(c, r, 20 + k) - 0.1) / 0.8);
+        if (k === 1) u = clamp(u * 0.5 + 0.5 * hash(c, r, 31));
+        const t0 = s + (e - s) * u;
+        let life = 1.15 + 0.35 * hash(c, r, 40 + k) + 0.25 * y;
+        if (t0 > 0) life = Math.min(life, 2.45 - t0);
+        if (life < 0.4) continue;
+        pCol[NP] = c; pRow[NP] = r; pT0[NP] = t0;
+        pAcc[NP] = (7 + 6 * hash(c, r, 50 + k)) * (1 - 0.4 * wL) * (ROWS / 80);
+        pLife[NP] = life; pGain[NP] = 0.55 + 0.5 * hash(c, r, 60 + k);
+        NP++;
+      }
     }
-  }
 
-  // 落墨成像：每个格点的落下时刻 / 下落距离 / 下落时长
-  const N = COLS * ROWS;
-  const aStart = new Float32Array(N), aFall = new Float32Array(N), aDrop = new Float32Array(N);
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-    const i = r * COLS + c, y = r / (ROWS - 1);
-    aFall[i] = 0.22 + 0.1 * hash(c, r, 71);
-    aDrop[i] = 2 + 2.5 * hash(c, r, 72);
-    const u = 0.62 * y + 0.24 * fbm(c * 0.09, r * 0.12) + 0.14 * hash(c, r, 73);
-    aStart[i] = u * (DA - aFall[i] - 0.12);
+    // 落墨成像：每个格点的落下时刻 / 下落距离 / 下落时长
+    const N = COLS * ROWS;
+    aStart = new Float32Array(N); aFall = new Float32Array(N); aDrop = new Float32Array(N);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const i = r * COLS + c, y = r / (ROWS - 1);
+      aFall[i] = 0.22 + 0.1 * hash(c, r, 71);
+      aDrop[i] = 2 + 2.5 * hash(c, r, 72);
+      const u = 0.62 * y + 0.24 * fbm(c * 0.09, r * 0.12) + 0.14 * hash(c, r, 73);
+      aStart[i] = u * (DA - aFall[i] - 0.12);
+    }
   }
 
   // ===========================================================================
@@ -297,13 +301,15 @@ window.addEventListener('error', e => {
   const [layer, lctx] = mk(), [bloom, blCtx] = mk(), [grain] = mk();
   let W, H, dpr, gridRect, finalRect, grainPattern;
   let sourceAspect = COLS / ROWS;
+  let previewSource, refinement;
+
 
   function contain(rect, aspect) {
     const w = Math.min(rect.w, rect.h * aspect), h = w / aspect;
     return { x: rect.x + (rect.w-w)/2, y: rect.y + (rect.h-h)/2, w, h };
   }
-  // The native video is aspect-fit. Enlarge the original 16:10 grid until
-  // its actual picture reaches the same bounds as the underlying video.
+  // Scale the grid and its contained source together, until the picture
+  // aligns with the aspect-fit video underneath.
   function nativeFinalRect() {
     const picture = contain({x: 0, y: 0, w: W, h: H}, sourceAspect);
     const w = Math.max(picture.w, picture.h * COLS / ROWS), h = w * ROWS / COLS;
@@ -321,8 +327,29 @@ window.addEventListener('error', e => {
     for (const cv of [canvas, layer]) { cv.width = W; cv.height = H; }
     canvas.style.width = innerWidth + 'px'; canvas.style.height = innerHeight + 'px';
     bloom.width = Math.max(1, W >> 2); bloom.height = Math.max(1, H >> 2);
-    gridRect = fitRect(0.74, 0.62, -0.03);
+    if (embedded) {
+      // Keep round dots on a square pitch in points. Both axes reflow inside the video viewport.
+      const shortSide = Math.min(innerWidth, innerHeight);
+      const inset = clamp(shortSide * 0.025, 12, 20) * dpr;
+      const pitch = Math.max(clamp(shortSide / 60, 9, 12), Math.max(innerWidth, innerHeight) / 128) * dpr;
+      const columns = Math.max(2, Math.floor((W - 2 * inset) / pitch));
+      const rows = Math.max(2, Math.floor((H - 2 * inset) / pitch));
+      if (columns !== COLS || rows !== ROWS || !pCol) {
+        COLS = columns; ROWS = rows;
+        rebuildParticles();
+        if (full || previewSource) {
+          [cellRGB, cellLum] = nativeSamples(full || previewSource);
+          refinement = null;
+        }
+      }
+      const w = COLS * pitch, h = ROWS * pitch;
+      gridRect = {x: (W - w) / 2, y: (H - h) / 2, w, h};
+    } else {
+      if (!pCol) rebuildParticles();
+      gridRect = fitRect(0.74, 0.62, -0.03);
+    }
     finalRect = embedded ? nativeFinalRect() : fitRect(0.92, 0.76, -0.035);
+    if (embedded) return;
     // 纸张颗粒
     grain.width = grain.height = 160;
     const gg = grain.getContext('2d'), id = gg.createImageData(160, 160);
@@ -352,7 +379,7 @@ window.addEventListener('error', e => {
 
     // 纸
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    ctx.fillStyle = handoff ? rgb(...PAPER.map(v => v * (1 - handoff))) : rgb(...PAPER);
+    ctx.fillStyle = rgb(...PAPER);
     ctx.fillRect(0, 0, W, H);
 
     // 正式画面的“卡片”阴影
@@ -485,12 +512,13 @@ window.addEventListener('error', e => {
       ctx.restore(); ctx.globalAlpha = 1;
     }
 
+    if (embedded) return;
     // 纸张颗粒
     ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.05 * (1 - 0.6 * zoom) * (1 - handoff);
     ctx.fillStyle = grainPattern; ctx.fillRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
 
-    if (!embedded) updateStatus(T, tc);
+    updateStatus(T, tc);
   }
 
   // ===========================================================================
@@ -518,7 +546,7 @@ window.addEventListener('error', e => {
   // In the client, incoming media drives the same renderer as the demo.
   // A thumbnail can finish forming before the first video frame is decoded.
   // Hold those dots until we have a sharp image for the expanding apertures.
-  let nativeRAF = 0, nativeFinished = false, reducedMotion = false, refinement = null;
+  let nativeRAF = 0, nativeFinished = false, reducedMotion = false;
   let standby = window.KKRemoteStandby === true;
   let nativeState = {started: !standby, presented: false};
   function nativeSamples(source) {
@@ -582,6 +610,7 @@ window.addEventListener('error', e => {
         }
         g.putImageData(data, 0, 0);
         sourceAspect = aspect; finalRect = nativeFinalRect();
+        previewSource = cv;
         [cellRGB, cellLum] = nativeSamples(cv);
         connectAt = T;
         scheduleNativePaint();

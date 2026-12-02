@@ -22,7 +22,15 @@ private struct MiniPadKeyStyle: ButtonStyle {
         .foregroundStyle(foreground)
         .frame(maxWidth: .infinity)
         .frame(height: capHeight)
-        .background(background, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .background {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(background)
+                .shadow(color: .black.opacity(0.08), radius: 0.55, x: 0, y: 0.75)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(MiniPadPalette.edge, lineWidth: 0.6)
+        }
         .overlay(alignment: .bottomTrailing) {
             if showsLanguage {
                 Text(verbatim: "A").font(.system(size: capHeight * 0.21))
@@ -91,7 +99,7 @@ struct MiniPadShortcutRow: View {
                                 .buttonStyle(MiniPadKeyStyle(icon: shortcut.icon, title: shortcut.title,
                                     fontSize: min(h * 0.43, (index == 0 ? 20 : (shortcut.icon == nil ? 15 : 19)) * scale),
                                     capHeight: min(h, 33.3 * scale), radius: 8 * scale,
-                                    background: Color(red: 0.965, green: 0.965, blue: 0.973), foreground: Color(white: 0.15)))
+                                    background: MiniPadPalette.secondarySurface, foreground: MiniPadPalette.primaryText))
                                 .frame(width: shortcut.width * scale, height: h)
                                 .accessibilityLabel(shortcut.id == "Copy" || shortcut.id == "Paste" ? shortcut.id : shortcut.title)
                                 .accessibilityIdentifier("miniPadShortcut-\(shortcut.id)")
@@ -177,7 +185,7 @@ struct MiniPadKeyboard: View {
         Button(title, action: action)
             .buttonStyle(MiniPadKeyStyle(icon: icon, title: title, fontSize: size * scale, capHeight: 49.5 * sy,
                 radius: 12 * scale, background: primary ? Color(red: 0.20, green: 0.46, blue: 0.96) : .white,
-                foreground: primary ? .white : .black, showsLanguage: id == "Space"))
+                foreground: primary ? .white : MiniPadPalette.primaryText, showsLanguage: id == "Space"))
             .frame(width: width * sx, height: 49.5 * sy)
             .position(x: (x + width / 2) * sx, y: (y + 24.75) * sy)
             .accessibilityLabel(icon == nil && !title.isEmpty ? title : id)

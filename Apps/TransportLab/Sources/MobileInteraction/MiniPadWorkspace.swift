@@ -65,7 +65,7 @@ struct MiniPadWorkspace<Video: View>: View {
             let toolbar = controls * (52 / 367)
             let dock = controls * (73 / 367)
             ZStack {
-                Color.black
+                MiniPadPalette.surface
                 VStack(spacing: 0) {
                     picture.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                         .background {
@@ -98,10 +98,8 @@ struct MiniPadWorkspace<Video: View>: View {
                                     .padding(.bottom, min(12, dock / 6)).frame(height: dock)
                             }
                             .frame(height: controls)
-                            .foregroundStyle(.black)
-                            .background(Color(red: 0.888, green: 0.892, blue: 0.91),
-                                        in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22))
-                            .environment(\.colorScheme, .light)
+                            .foregroundStyle(MiniPadPalette.primaryText)
+                            .background(MiniPadPalette.surface)
                             .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                         }
                     }
@@ -133,7 +131,8 @@ struct MiniPadWorkspace<Video: View>: View {
         .ignoresSafeArea(.container, edges: .all)
         .ignoresSafeArea(.keyboard)
         .statusBarHidden()
-        .background(.black)
+        .preferredColorScheme(.light)
+        .background(MiniPadPalette.surface)
         .sheet(item: $draft) { item in
             MiniPadDraftSheet(dictation: item.dictation) { value in
                 guard controllable, lease == item.lease, sourceID == item.source else { return }
@@ -260,7 +259,7 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private var picture: some View {
         ZStack {
-            Color.black
+            MiniPadPalette.surface
             if model.running {
                 if model.selectedRemoteWindow != nil && (model.track != nil || model.windowBusy) {
                     video()
@@ -340,7 +339,7 @@ struct MiniPadWorkspace<Video: View>: View {
                     Image(systemName: "gearshape").font(.system(size: 20, weight: .regular))
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Settings").accessibilityIdentifier("miniPadSettings")
-            }.foregroundStyle(Color(white: 0.34)).padding(.horizontal, 10)
+            }.foregroundStyle(MiniPadPalette.secondaryText).padding(.horizontal, 10)
         }.buttonStyle(.plain)
     }
 
