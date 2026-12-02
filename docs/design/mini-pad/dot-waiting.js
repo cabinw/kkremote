@@ -73,13 +73,14 @@
   let layout;
   function makeLayout(width, height) {
     const fieldWidth = .8 * width, fieldHeight = .8 * height;
-    const pitch = Math.max(1, Math.min(fieldWidth, fieldHeight) / 80, Math.max(fieldWidth, fieldHeight) / 196);
+    const pitch = Math.max(1, Math.min(fieldWidth, fieldHeight) / 44, Math.max(fieldWidth, fieldHeight) / 108);
     const columns = Math.max(1, Math.round(fieldWidth / pitch)), rows = Math.max(1, Math.round(fieldHeight / pitch));
     const lanes = [];
     const seed = n => [hash(n), hash(n + 52777), hash(n + 19397)];
     for (let col = 0; col < columns; col++) {
       const x = (col + .5) / columns;
-      const steps = 8 + Math.floor(4 * hash(col + 293));
+      // At this pitch, 4–6 rows carry a dot roughly a tenth of the field per cycle.
+      const steps = 4 + Math.floor(3 * hash(col + 293));
       const left = Math.exp(-.5 * ((x - .025) / .071) ** 2);
       const right = Math.exp(-.5 * ((x - .979) / .073) ** 2);
       const marks = [];
