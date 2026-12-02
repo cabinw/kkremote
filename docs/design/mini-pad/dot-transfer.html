@@ -20,21 +20,29 @@
   :focus-visible { outline: 2px solid #beb7e6; outline-offset: 3px; }
   input[type=range] { flex: 1; min-width: 60px; accent-color: #c3badb; cursor: pointer; }
   .play { min-width: 57px; text-align: left; }
+  button:disabled { opacity: .45; cursor: default; }
+  @media (max-width: 580px) { footer { flex-wrap: wrap; } input[type=range] { flex-basis: 65%; } }
   #notice { color: #f1baa8; }
   @media (max-width: 520px) { .screen { height: min(67svh, 77vw); } header,footer { gap: 8px; } }
 </style>
 <main>
-  <header><h1>Dot transfer</h1><output id="size" aria-label="Thumbnail resolution and byte size"></output></header>
-  <div class="screen"><canvas id="display" width="1280" height="800" aria-label="Colored dots spreading into a clear desktop"></canvas></div>
+  <header>
+    <h1>Connection simulator</h1>
+    <output id="status" aria-live="polite">Waiting for preview</output>
+    <output id="size" aria-label="Thumbnail resolution and byte size" hidden></output>
+  </header>
+  <div class="screen"><canvas id="display" width="1280" height="800" aria-label="Downward-flowing signal dots while waiting for a preview"></canvas></div>
   <footer>
     <button id="play" class="play" type="button">Replay</button>
     <input id="position" type="range" min="0" max="9.6" step="0.01" value="0" aria-label="Transfer time in seconds">
-    <button id="reveal" type="button">From dots</button>
+    <button id="receive" type="button" disabled>Receive preview</button>
+    <button id="reveal" type="button" hidden>From dots</button>
     <button id="choose" type="button">Open image…</button>
     <input id="source" type="file" accept="image/*" hidden>
   </footer>
   <p id="notice" role="status" hidden></p>
 </main>
+<script src="dot-waiting.js"></script>
 <script>
 "use strict";
 
@@ -52,6 +60,11 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const tau = 2 * Math.PI;
 let thumbnail, points, sceneAspect, colorField, detailLevels, sharpImage, settledFrame;
 let elapsed = 0, frameRequest = 0, requestNumber = 0;
+let waiting = true, handoffPhase = null;
+const receive = document.querySelector("#receive");
+const reveal = document.querySelector("#reveal");
+const waitingLayer = document.createElement("canvas");
+const handoffDuration = 2.5;
 
 function clamp(n, low, high) { return Math.min(high, Math.max(low, n)); }
 function smoothStep(value) {
@@ -257,35 +270,117 @@ function renderFrame(canvas, seconds) {
   ctx.restore();
 }
 
-function draw() {
-  if (points) renderFrame(display, elapsed);
-  position.value = elapsed;
-  play.textContent = frameRequest ? "Pause" : elapsed >= duration ? "Replay" : "Play";
+// Clear the waiting layer from top to bottom as the first colored dots arrive.
+// At the instant of receipt this layer reproduces the exact last waiting frame.
+function drawHandoff() {
+  if (handoffPhase === null || elapsed >= handoffDuration) return;
+  if (waitingLayer.width !== display.width || waitingLayer.height !== display.height) {
+    waitingLayer.width = display.width;
+    waitingLayer.height = display.height;
+  }
+  window.dotWaiting.render(waitingLayer, handoffPhase + elapsed);
+  const mask = waitingLayer.getContext("2d");
+  const h = waitingLayer.height;
+  const front = h * (-.20 + 1.40 * elapsed / handoffDuration);
+  const blend = mask.createLinearGradient(0, front - .20 * h, 0, front + .20 * h);
+  blend.addColorStop(0, "transparent");
+  blend.addColorStop(1, "black");
+  mask.save();
+  mask.globalCompositeOperation = "destination-in";
+  mask.fillStyle = blend;
+  mask.fillRect(0, 0, waitingLayer.width, h);
+  mask.restore();
+  display.getContext("2d").drawImage(waitingLayer, 0, 0);
 }
+
+function draw() {
+  if (waiting) {
+    window.dotWaiting.render(display, reducedMotion.matches ? window.dotWaiting.posterTime : elapsed);
+  } else if (points) {
+    renderFrame(display, elapsed);
+    drawHandoff();
+  }
+  position.value = elapsed;
+  play.textContent = frameRequest ? "Pause" : !waiting && elapsed >= duration ? "Replay" : "Play";
+}
+
+function updateControls() {
+  play.disabled = reducedMotion.matches;
+  position.disabled = waiting && reducedMotion.matches;
+  position.max = waiting ? window.dotWaiting.period : duration;
+  position.setAttribute("aria-label", waiting ? "Wait loop time in seconds" : "Transfer time in seconds");
+  display.setAttribute("aria-label", waiting ? "Downward-flowing signal dots while waiting for a preview" :
+                       "Colored dots spreading into a clear desktop");
+  document.querySelector("#status").hidden = !waiting;
+  document.querySelector("#size").hidden = waiting;
+  receive.textContent = waiting ? "Receive preview" : "Return to waiting";
+  receive.disabled = waiting && !points;
+  reveal.hidden = waiting;
+}
+
 function resize() {
-  if (!points) return;
   const box = display.parentElement.getBoundingClientRect();
-  const width = Math.min(box.width, box.height * sceneAspect);
-  const height = width / sceneAspect;
+  // The display area belongs to the simulated screen. Receiving a differently shaped
+  // source changes its fitted content, while the signal and the screen stay in place.
+  const { width, height } = box;
   display.style.width = width + "px"; display.style.height = height + "px";
   const scale = Math.min(devicePixelRatio || 1, 2);
-  display.width = Math.max(1, Math.round(width * scale));
-  display.height = Math.max(1, Math.round(height * scale));
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  if (display.width !== w || display.height !== h) {
+    display.width = w;
+    display.height = h;
+  }
   draw();
 }
+
 function pause() { cancelAnimationFrame(frameRequest); frameRequest = 0; }
 function run() {
   pause();
-  if (elapsed >= duration) elapsed = 0;
+  if (reducedMotion.matches) {
+    elapsed = waiting ? window.dotWaiting.posterTime : duration;
+    draw();
+    return;
+  }
+  if (!waiting && elapsed >= duration) {
+    elapsed = 0;
+    handoffPhase = null;
+  }
   const start = performance.now() - elapsed * 1000;
   function tick(now) {
-    elapsed = Math.min(duration, (now - start) / 1000);
-    frameRequest = elapsed < duration ? requestAnimationFrame(tick) : 0;
+    if (reducedMotion.matches) {
+      updateControls();
+      run();
+      return;
+    }
+    const seconds = Math.max(0, (now - start) / 1000);
+    elapsed = waiting ? seconds % window.dotWaiting.period : Math.min(duration, seconds);
+    frameRequest = waiting || elapsed < duration ? requestAnimationFrame(tick) : 0;
     draw();
   }
   frameRequest = requestAnimationFrame(tick);
 }
-function showStill() { pause(); elapsed = duration; draw(); }
+
+function enterWaiting() {
+  pause();
+  waiting = true;
+  elapsed = window.dotWaiting.posterTime;
+  handoffPhase = null;
+  updateControls();
+  draw();
+  run();
+}
+
+function enterPreview() {
+  if (!points) return;
+  pause();
+  handoffPhase = elapsed;
+  waiting = false;
+  elapsed = 0;
+  updateControls();
+  draw();
+  run();
+}
+
 async function decodeImage(url) {
   const image = new Image();
   image.src = url;
@@ -295,16 +390,34 @@ async function decodeImage(url) {
 async function loadImage(url, bytes, detailURL = url) {
   const generation = ++requestNumber;
   const small = decodeImage(url);
-  const [image, detail] = await Promise.all([small, detailURL === url ? small : decodeImage(detailURL)]);
+  let image, detail;
+  try {
+    [image, detail] = await Promise.all([small, detailURL === url ? small : decodeImage(detailURL)]);
+  } catch (error) {
+    if (generation !== requestNumber) return;
+    throw error;
+  }
   if (generation !== requestNumber) return;
-  pause();
-  elapsed = settledTime;
+  // Decoding the example only enables the simulated receipt. The waiting loop
+  // starts before either image is requested and can run indefinitely.
+  if (!waiting) {
+    pause();
+    handoffPhase = null;
+    elapsed = settledTime;
+  }
   prepareScene(image, detail, bytes);
-  if (reducedMotion.matches) showStill(); else run();
+  Object.assign(window.dotStudy, { duration, settledTime, fillEnd, renderFrame });
+  updateControls();
+  if (!waiting) run();
 }
 play.addEventListener("click", () => { if (frameRequest) { pause(); draw(); } else run(); });
 position.addEventListener("input", () => { pause(); elapsed = Number(position.value); draw(); });
-document.querySelector("#reveal").addEventListener("click", () => { elapsed = settledTime; run(); });
+receive.addEventListener("click", () => { if (waiting) enterPreview(); else enterWaiting(); });
+reveal.addEventListener("click", () => {
+  handoffPhase = null;
+  elapsed = settledTime;
+  if (reducedMotion.matches) draw(); else run();
+});
 const fileInput = document.querySelector("#source");
 document.querySelector("#choose").addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", async () => {
@@ -317,11 +430,17 @@ fileInput.addEventListener("change", async () => {
   catch { notice.textContent = "This image could not be opened."; notice.hidden = false; }
   finally { URL.revokeObjectURL(url); fileInput.value = ""; }
 });
-reducedMotion.addEventListener("change", () => { if (reducedMotion.matches) showStill(); });
+reducedMotion.addEventListener("change", () => {
+  updateControls();
+  if (reducedMotion.matches || waiting) run();
+});
+window.dotStudy = {
+  renderWaiting: window.dotWaiting.render,
+  waitPeriod: window.dotWaiting.period
+};
+enterWaiting();
 new ResizeObserver(resize).observe(display.parentElement);
-loadImage(fixture, atob(fixture.split(",")[1]).length, "../../testing/data/mini-pad/finder-desktop.webp").then(() => {
-  window.dotStudy = { duration, settledTime, fillEnd, renderFrame };
-}).catch(() => {
+loadImage(fixture, atob(fixture.split(",")[1]).length, "../../testing/data/mini-pad/finder-desktop.webp").catch(() => {
   const notice = document.querySelector("#notice");
   notice.textContent = "The sample desktop could not be opened. Choose a local image to preview.";
   notice.hidden = false;

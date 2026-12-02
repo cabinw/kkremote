@@ -25,6 +25,8 @@ Duo 完全展开和 iPad mini 共用同一个 mini pad 模式。假设 Mac 上�
 
 ## 电脑端连接动效
 
-打开页面会从已经成形的点阵桌面开始播放。点 `From dots` 可以重看颜色填缝和细节显现，拖动时间轴可检查任意一帧。`Open image…` 使用本地图片替换示例桌面。[打开点阵原型](dot-transfer.html)
+打开页面后会循环模拟等待连接。点沿固定列下移，左侧白紫光先亮起，右边稍低的位置出现暖橙光。点 `Receive preview` 模拟收到缩略图，正在下落的光点会逐步让位给桌面色点。点 `Return to waiting` 可以重新观察循环，`From dots` 可以重看点阵成形后的填缝和清晰化。`Open image…` 可替换本地示例图片。[打开连接原型](dot-transfer.html)
 
-要复现样片，在仓库根目录运行 `python3 -m http.server --bind 127.0.0.1`，在该服务中打开此原型。页面就绪后，对 1280 × 800 的 Canvas 调用 `window.dotStudy.renderFrame(canvas, t)`，让 `t` 从 `settledTime` 到 `duration` 每帧递增 1/30 秒。这两个时间值均来自 `window.dotStudy`。清晰末帧可与相同尺寸下直接绘制的合成 Finder 桌面对照。[合成桌面源图](../../testing/data/mini-pad/finder-desktop.webp)
+等待动效每轮 2.5 秒。要单独重绘它，可在页面中调用 `window.dotStudy.renderWaiting(canvas, t)`。例如用 1280 × 800 画布，以 30 fps 采样 `0 ≤ t < 2 × window.dotStudy.waitPeriod` 可得两轮连续动画。启用「减少动态效果」时，等待区会停在一帧代表画面。
+
+要复现点阵到清晰桌面的样片，在仓库根目录运行 `python3 -m http.server --bind 127.0.0.1`，在该服务中打开此原型。页面就绪后，对 1280 × 800 的 Canvas 调用 `window.dotStudy.renderFrame(canvas, t)`，让 `t` 从 `settledTime` 到 `duration` 每帧递增 1/30 秒。这两个时间值均来自 `window.dotStudy`。清晰末帧可与相同尺寸下直接绘制的合成 Finder 桌面对照。[合成桌面源图](../../testing/data/mini-pad/finder-desktop.webp)
