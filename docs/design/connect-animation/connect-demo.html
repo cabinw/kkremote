@@ -89,7 +89,8 @@ window.addEventListener('error', e => {
   const LOOP = 2.5;
   const CONNECT = 5.0;                     // 自动模拟：连接 5 秒后首帧到达
   const DA = 1.6, DH = 0.4, DB = 1.4, DZ = 0.8;   // 落墨成像 / 预览停留 / 点阵展开 / 放大（首帧后共 4.2s）
-  const DOT = 0.5, TRAIL = 0.42, HOLD = 0.1;
+  const dotScale = embedded ? 0.82 : 1;
+  const DOT = 0.5 * dotScale, TRAIL = 0.42, HOLD = 0.1;
 
   const PAPER = embedded ? [245, 245, 245] : [243, 237, 225];
   const INK = { ambA: [40, 50, 122], ambB: [110, 42, 90], low: [30, 70, 110], spotL: [15, 20, 60], spotR: [190, 60, 40] };
@@ -393,6 +394,7 @@ window.addEventListener('error', e => {
     // 底纹暗点
     const baseA = tB <= 0 ? 1 : 1 - S(0, 0.5, tB / DB);
     if (baseA > 0) {
+      const radius = cell * 0.23 * dotScale;
       ctx.globalAlpha = baseA;
       for (let r = 0; r < ROWS; r++) {
         const k = 0.55 + 0.45 * (1 - r / (ROWS - 1)), m = 0.05 + 0.07 * k;
@@ -400,7 +402,7 @@ window.addEventListener('error', e => {
         ctx.beginPath();
         for (let c = 0; c < COLS; c++) {
           const x = R.x + (c + 0.5) * cell, y = R.y + (r + 0.5) * cell;
-          ctx.moveTo(x + cell * 0.23, y); ctx.arc(x, y, cell * 0.23, 0, Math.PI * 2);
+          ctx.moveTo(x + radius, y); ctx.arc(x, y, radius, 0, Math.PI * 2);
         }
         ctx.fill();
       }
@@ -455,7 +457,7 @@ window.addEventListener('error', e => {
         const i = r * COLS + c;
         const ts = tA - aStart[i]; if (ts <= 0) continue;
         const ir = cellRGB[i * 3], ig = cellRGB[i * 3 + 1], ib = cellRGB[i * 3 + 2];
-        const rH = cell * (0.13 + 0.37 * Math.pow(1 - cellLum[i], 0.85));   // 半调：越暗点越大
+        const rH = cell * dotScale * (0.13 + 0.37 * Math.pow(1 - cellLum[i], 0.85));   // 半调：越暗点越大
         const px = R.x + (c + 0.5) * cell;
         const u = clamp(ts / aFall[i]);
         if (u < 1) {

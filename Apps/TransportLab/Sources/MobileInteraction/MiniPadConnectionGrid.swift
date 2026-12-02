@@ -107,7 +107,8 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             palette.draw(samples, in: CGRect(x: 0, y: 0, width: columns, height: rows))
             guard let colors = palette.makeImage() else { return }
             let dots = CGMutablePath()
-            let radius = pitch * 0.23
+            // Match the embedded canvas's resting dots during the first-frame handoff.
+            let radius = pitch * 0.23 * 0.82
             for row in 0..<rows {
                 for column in 0..<columns {
                     let x = grid.minX + (CGFloat(column) + 0.5) * pitch
