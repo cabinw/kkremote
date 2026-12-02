@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>周末去山里 · 备忘录</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #272622;
+      background: #fff;
+      --rule: #e2e1dc;
+      --muted: #716f69;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { display: grid; grid-template-rows: 40px minmax(0, 1fr); background: #fff; }
+    header {
+      display: flex; align-items: center; gap: 14px; padding-inline: 15px;
+      border-bottom: 1px solid var(--rule); background: #f6f5f2;
+      font-size: 13px; font-weight: 600;
+    }
+    .lights { display: flex; gap: 7px; }
+    .lights i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid #0001; background: #ff6058; }
+    .lights i:nth-child(2) { background: #ffbd2d; }
+    .lights i:nth-child(3) { background: #29c942; }
+    .workspace { display: flex; min-height: 0; }
+    aside { display: none; }
+    main { flex: 1; min-width: 0; overflow: auto; scrollbar-width: thin; }
+    article { max-width: 620px; margin: 0 auto; padding: 18px clamp(18px, 5vw, 50px) 34px; }
+    .date { margin: 0 0 17px; text-align: center; color: var(--muted); font-size: 11px; }
+    h1 { margin: 0 0 9px; font-size: clamp(22px, 3.4vw, 32px); line-height: 1.22; letter-spacing: -.035em; }
+    .itinerary { margin: 0 0 22px; font-size: 14px; color: #514e47; }
+    h2 { font-size: 15px; margin: 17px 0 5px; line-height: 1.4; }
+    ul { padding: 0; margin: 0; list-style: none; }
+    li label {
+      display: flex; align-items: center; gap: 10px; min-height: 32px; width: fit-content;
+      font-size: 15px; cursor: pointer;
+    }
+    input[type="checkbox"] {
+      appearance: none; display: grid; place-items: center; width: 19px; height: 19px;
+      margin: 0; border-radius: 50%; border: 1.4px solid #aaa69b; cursor: pointer;
+    }
+    input:checked { background: #c49127; border-color: #c49127; }
+    input:checked::after {
+      content: ""; width: 7px; height: 4px; border: solid white; border-width: 0 0 1.8px 1.8px;
+      transform: translateY(-1px) rotate(-45deg);
+    }
+    input:checked + span { color: var(--muted); text-decoration: line-through; }
+    input:focus-visible, textarea:focus-visible { outline: 2px solid #a57716; outline-offset: 3px; }
+    textarea {
+      display: block; width: 100%; min-height: 68px; padding: 0; resize: none;
+      border: 0; border-radius: 2px; background: transparent; color: inherit;
+      font: inherit; font-size: 15px; line-height: 1.7; overflow: hidden;
+    }
+    @media (min-width: 640px) {
+      aside {
+        display: block; flex: 0 0 clamp(142px, 23vw, 204px); padding: 21px 9px;
+        background: #f5f4f0; border-right: 1px solid var(--rule);
+      }
+      .list-heading { font-size: 13px; font-weight: 650; color: var(--muted); margin: 0 9px 11px; }
+      .preview { padding: 11px 12px; border-radius: 8px; background: #f3e4b8; }
+      .preview strong, .preview small { display: block; }
+      .preview strong { font-size: 14px; line-height: 1.55; }
+      .preview small { font-size: 11px; line-height: 1.55; color: #685d42; }
+    }
+    @media (max-height: 420px) {
+      body { grid-template-rows: 32px minmax(0, 1fr); }
+      article { padding-top: 12px; }
+      .date { margin-bottom: 9px; }
+      .itinerary { margin-bottom: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span>备忘录</span>
+  </header>
+  <div class="workspace">
+    <aside aria-label="备忘录列表">
+      <p class="list-heading">所有备忘录</p>
+      <div class="preview" aria-current="page">
+        <strong>周末去山里</strong>
+        <small>12月2日 · 周六走北线</small>
+      </div>
+    </aside>
+    <main>
+      <article>
+        <p class="date"><time datetime="2026-12-02T09:41">2026年12月2日 上午9:41</time></p>
+        <h1>周末去山里</h1>
+        <p class="itinerary">周六走北线，在山脊吃午饭。</p>
+        <h2>出门前</h2>
+        <ul>
+          <li><label><input type="checkbox" checked><span>下载离线地图</span></label></li>
+          <li><label><input type="checkbox"><span>装一壶热茶</span></label></li>
+          <li><label><input type="checkbox"><span>带上风衣和头灯</span></label></li>
+        </ul>
+        <h2><label for="note">碰头地点</label></h2>
+        <textarea id="note" rows="2" spellcheck="false">早上八点，北门见。
+回程顺路去吃碗面。</textarea>
+      </article>
+    </main>
+  </div>
+  <script>
+    const note = document.getElementById('note');
+    note.setSelectionRange(note.value.length, note.value.length);
+
+    function fitNote() {
+      note.style.height = 'auto';
+      note.style.height = note.scrollHeight + 'px';
+    }
+
+    note.addEventListener('input', fitNote);
+    window.addEventListener('resize', fitNote);
+    window.addEventListener('message', (event) => {
+      if (event.source !== parent || event.data?.type !== 'mini-pad-text') return;
+      const text = event.data.text;
+      if (typeof text !== 'string' || !text.length) return;
+      note.setRangeText(text, note.selectionStart, note.selectionEnd, 'end');
+      fitNote();
+      note.scrollIntoView({ block: 'nearest' });
+    });
+    fitNote();
+  </script>
+</body>
+</html>

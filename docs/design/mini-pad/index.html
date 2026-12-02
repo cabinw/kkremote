@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>mini pad · KKRemote 交互原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      color: #262e2b;
+      background: #edf0eb;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { opacity: .42; cursor: default; }
+    button:focus-visible, textarea:focus-visible { outline: 3px solid #dfa448; outline-offset: 2px; }
+    [hidden] { display: none !important; }
+
+    .page { max-width: 1450px; margin: auto; padding: 18px clamp(12px, 4vw, 64px) 10px; }
+    .masthead { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #cdd4cf; }
+    .mark { width: 20px; height: 16px; border: 2px solid #24473c; border-radius: 4px; position: relative; }
+    .mark::after { content: ""; position: absolute; width: 9px; height: 7px; right: -5px; bottom: -4px; border: 2px solid #24473c; border-radius: 3px; background: #edf0eb; }
+    .wordmark { font-size: 14px; font-weight: 730; letter-spacing: -.035em; }
+    .meta { margin-left: auto; color: #5d6d63; font-size: 12px; }
+    .config { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px 0; }
+    h1 { margin: 0; font-size: clamp(25px, 3.1vw, 39px); line-height: 1; letter-spacing: -.065em; font-weight: 670; }
+    .options, .segment { display: flex; align-items: center; }
+    .options { flex-wrap: wrap; gap: 6px; }
+    .segment { background: #dfe5df; padding: 3px; border-radius: 12px; }
+    .options button { min-height: 36px; padding: 0 11px; font-size: 13px; border: 0; border-radius: 9px; color: #3f4c44; background: transparent; }
+    .segment button[aria-pressed="true"] { background: #fff; color: #182b23; box-shadow: 0 1px 3px #1d332518; }
+    .options > button { border: 1px solid #c2ccc3; }
+    .options > button[aria-pressed="true"] { color: #fff; background: #315a49; }
+    .stage { display: grid; place-items: center; height: max(440px, calc(100svh - 170px)); }
+    .device { position: relative; background: #111615; border-radius: 26px; padding: 7px; box-shadow: 0 0 0 1px #646d66, 0 10px 32px -15px #15211970; }
+    .screen { display: flex; flex-direction: column; position: relative; overflow: hidden; isolation: isolate; width: 100%; height: 100%; border-radius: 20px; background: #171b1a; color-scheme: dark; color: #f7f8f6; }
+    .viewer { flex: 1; min-height: 0; position: relative; margin: 8px 6px 0; }
+    .source { position: absolute; top: 50%; left: 50%; transform-origin: 0 0; background: white; border: 0; border-radius: 6px; overflow: hidden; color-scheme: light; }
+    .source[aria-hidden="true"] { visibility: hidden; }
+    #notes { width: 780px; height: 480px; }
+    #textWindow { width: 430px; height: 520px; background: #fffdfa; color: #302d26; }
+    .file-title { background: #f4f2ec; border-bottom: 1px solid #ddd9d0; padding: 11px 16px; font-size: 13px; }
+    #routeText { resize: none; width: 100%; height: calc(100% - 42px); padding: 26px; background: transparent; color: inherit; border: 0; font: 16px/1.85 ui-monospace, monospace; }
+
+    .rail { z-index: 2; display: flex; justify-content: center; flex: 0 0 48px; }
+    .handle { min-width: 70px; min-height: 44px; padding: 0 12px; display: flex; gap: 6px; align-items: center; justify-content: center; background: transparent; color: #c4cdc7; border: 0; font-size: 12px; }
+    .handle::before { content: ""; width: 18px; height: 3px; border-radius: 2px; background: currentColor; }
+    .panel { position: absolute; z-index: 3; bottom: 49px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); padding: 5px; background: #2c3531; color: #f5f7f5; border: 1px solid #77877b; border-radius: 15px; box-shadow: 0 6px 24px #0005; }
+    .panel nav { display: flex; justify-content: center; flex-wrap: wrap; }
+    .screen button:not(.handle) { min-width: 44px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; color: inherit; background: transparent; font-size: 14px; }
+    .screen button:not(:disabled):hover { background: #ffffff14; }
+    .screen button:focus-visible { outline-offset: -3px; }
+    #picker { width: 272px; max-height: calc(100% - 60px); overflow: auto; }
+    .menu-title { margin: 8px 12px 4px; font-size: 13px; color: #d0dad3; }
+    .pick { width: 100%; text-align: left; display: flex; align-items: center; gap: 10px; }
+    .pick[aria-current="true"]::after { content: "✓"; margin-left: auto; color: #b0dbbb; }
+    .pick small { display: block; font-size: 11px; color: #bdc6c0; }
+    .app-dot { width: 23px; height: 23px; border-radius: 6px; background: linear-gradient(#eebf49 32%, #fff9ee 32%); }
+    .app-dot.file { background: repeating-linear-gradient(#eeeee7 0 5px, #b7c6be 5px 7px); }
+    #composer { padding: 8px 12px; background: #29312e; display: flex; align-items: center; gap: 8px; border-top: 1px solid #45534b; }
+    #draft { flex: 1; min-width: 0; resize: none; padding: 8px; color: white; background: #17201b; border: 1px solid #66756a; border-radius: 8px; font-size: 16px; }
+    #composer button { padding-inline: 6px; }
+    #session { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; gap: 12px; text-align: center; background: #202925; }
+    #session h2 { margin: 0; font-size: 22px; }
+    #session p { margin: 0; color: #b6c5ba; font-size: 14px; }
+    #session button { margin-top: 6px; background: #d7e8d8; color: #1d3023; }
+    #session button:hover { background: #e4f1e5; }
+    .hint { margin: 10px 0 0; color: #49584e; font-size: 12px; text-align: center; }
+    @media (max-width: 600px) {
+      .page { padding: 10px 10px 14px; }
+      .config { padding: 10px 0; }
+      .stage { height: max(290px, calc(100svh - 172px)); }
+      .options button { padding-inline: 8px; }
+    }
+    @media (max-height: 520px) and (min-width: 600px) {
+      .stage { height: max(230px, calc(100svh - 120px)); }
+      .masthead { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="masthead"><span class="mark" aria-hidden="true"></span><span class="wordmark">KKRemote</span><span class="meta">交互原型</span></header>
+    <div class="config">
+      <h1>mini pad</h1>
+      <div class="options" aria-label="预览设置">
+        <div class="segment" role="group" aria-label="设备">
+          <button type="button" id="duo" aria-pressed="true">Duo 展开</button>
+          <button type="button" id="mini" aria-pressed="false">iPad mini</button>
+        </div>
+        <button type="button" id="rotate">旋转</button>
+        <button type="button" id="readOnly" aria-pressed="false">仅观看</button>
+      </div>
+    </div>
+    <div class="stage" id="stage">
+      <section class="device" id="device" aria-label="mini pad 设备预览">
+        <div class="screen">
+          <div class="viewer" id="viewer">
+            <iframe class="source" id="notes" title="备忘录 · 周末去山里" src="window.html"></iframe>
+            <div class="source" id="textWindow" aria-hidden="true" inert>
+              <div class="file-title">文本编辑 · 路线.txt</div>
+              <textarea id="routeText" aria-label="路线正文" spellcheck="false">山脊步道&#10;&#10;08:00 北门集合&#10;09:30 林间步道&#10;12:00 山脊午餐&#10;15:00 回到北门</textarea>
+            </div>
+          </div>
+          <div class="rail"><button class="handle" id="handle" aria-controls="toolbar" aria-expanded="false">工具</button></div>
+          <form id="composer" hidden>
+            <textarea id="draft" rows="1" aria-label="输入文字" placeholder="输入文字…"></textarea>
+            <button type="submit" id="send">发送</button>
+            <button type="button" id="hideKeyboard">收起</button>
+          </form>
+          <div class="panel" id="toolbar" hidden>
+            <nav aria-label="全屏工具">
+              <button id="apps">App</button><button id="keyboard">键盘</button><button id="exit">退出全屏</button>
+            </nav>
+          </div>
+          <div class="panel" id="picker" aria-label="选择窗口" hidden>
+            <p class="menu-title">选择窗口</p>
+            <button class="pick" id="pickNotes" aria-current="true"><span class="app-dot" aria-hidden="true"></span><span>备忘录<small>周末去山里</small></span></button>
+            <button class="pick" id="pickText" aria-current="false"><span class="app-dot file" aria-hidden="true"></span><span>文本编辑<small>路线.txt</small></span></button>
+          </div>
+          <div id="session" hidden>
+            <p>当前窗口</p><h2 id="sessionSource">周末去山里</h2>
+            <button id="enter">进入全屏</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <p class="hint" id="hint" role="status">点备忘录中的清单，或打开底部「工具」切换窗口。</p>
+  </main>
+  <script>
+    const el = id => document.getElementById(id);
+    const state = { device: 'duo', landscape: true, source: 'notes', panel: '', typing: false, readOnly: false, fullscreen: true };
+    // Illustrative viewport proportions. Both devices render the same screen and controls.
+    const proportions = { duo: 1.37, mini: 1.52 };
+    const sourceSize = { notes: [780, 480], textWindow: [430, 520] };
+
+    function layout() {
+      const stage = el('stage');
+      const ratio = state.landscape ? proportions[state.device] : 1 / proportions[state.device];
+      // Keep the controls usable in a short browser window; the page can scroll vertically.
+      stage.style.minHeight = Math.ceil(Math.min(276, stage.clientWidth - 6) / ratio) + 'px';
+      const width = Math.min(stage.clientWidth - 6, stage.clientHeight * ratio, 1080);
+      el('device').style.width = width + 'px';
+      el('device').style.height = width / ratio + 'px';
+      const viewer = el('viewer');
+      const [w, h] = sourceSize[state.source];
+      const scale = Math.min(viewer.clientWidth / w, viewer.clientHeight / h);
+      el(state.source).style.transform = 'scale(' + scale + ') translate(-50%, -50%)';
+      for (const id of ['toolbar', 'picker']) {
+        el(id).style.bottom = (el('composer').offsetHeight + el('handle').parentElement.offsetHeight + 2) + 'px';
+      }
+    }
+
+    function render() {
+      for (const id of ['duo', 'mini']) el(id).setAttribute('aria-pressed', String(state.device === id));
+      el('readOnly').setAttribute('aria-pressed', String(state.readOnly));
+      el('keyboard').disabled = state.readOnly;
+      el('handle').setAttribute('aria-expanded', String(Boolean(state.panel)));
+      el('toolbar').hidden = state.panel !== 'tools';
+      el('picker').hidden = state.panel !== 'apps';
+      el('composer').hidden = !state.typing;
+      el('composer').inert = Boolean(state.panel);
+      el('session').hidden = state.fullscreen;
+      el('handle').inert = !state.fullscreen;
+      for (const id of Object.keys(sourceSize)) {
+        const active = id === state.source;
+        el(id).setAttribute('aria-hidden', String(!active));
+        el(id).inert = !active || state.readOnly || Boolean(state.panel) || !state.fullscreen;
+      }
+      el('pickNotes').setAttribute('aria-current', String(state.source === 'notes'));
+      el('pickText').setAttribute('aria-current', String(state.source === 'textWindow'));
+      el('sessionSource').textContent = state.source === 'notes' ? '周末去山里' : '路线.txt';
+      el('hint').textContent = !state.fullscreen ? '当前窗口已保留，可以再次进入全屏。' :
+        state.readOnly ? '仅观看。可打开工具切换窗口。' :
+        state.typing ? '用本机输入法输入并发送文字，收起后恢复完整视口。' :
+        state.source === 'notes' ? '点备忘录中的清单，或打开底部「工具」切换窗口。' :
+        '点正文可编辑路线，或打开底部「工具」切回备忘录。';
+      layout();
+    }
+
+    function showPanel(name) {
+      state.panel = name;
+      render();
+      (name === 'apps' ? el(state.source === 'notes' ? 'pickNotes' : 'pickText')
+        : name === 'tools' ? el('apps') : el('handle')).focus();
+    }
+
+    function endTyping() {
+      state.typing = false;
+      el('draft').value = '';
+    }
+
+    function selectSource(id) {
+      if (id !== state.source) endTyping();
+      state.source = id;
+      showPanel('');
+    }
+
+    for (const id of ['duo', 'mini']) el(id).onclick = () => { state.device = id; render(); };
+    el('rotate').onclick = () => { state.landscape = !state.landscape; render(); };
+    el('readOnly').onclick = () => {
+      state.readOnly = !state.readOnly;
+      if (state.readOnly) endTyping();
+      render();
+    };
+    el('handle').onclick = () => showPanel(state.panel ? '' : 'tools');
+    el('viewer').onclick = () => { if (state.panel) showPanel(''); };
+    el('apps').onclick = () => showPanel('apps');
+    el('pickNotes').onclick = () => selectSource('notes');
+    el('pickText').onclick = () => selectSource('textWindow');
+    el('keyboard').onclick = () => {
+      state.typing = true;
+      state.panel = '';
+      render();
+      el('draft').focus();
+    };
+    el('hideKeyboard').onclick = () => { endTyping(); showPanel(''); };
+    el('composer').onsubmit = event => {
+      event.preventDefault();
+      const text = el('draft').value;
+      if (!text || !state.typing || state.readOnly || state.panel || !state.fullscreen) return;
+      if (state.source === 'notes') {
+        el('notes').contentWindow.postMessage({type: 'mini-pad-text', text}, location.protocol === 'file:' ? '*' : location.origin);
+      } else {
+        const editor = el('routeText');
+        editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, 'end');
+      }
+      el('draft').value = '';
+      el('draft').focus();
+    };
+    el('exit').onclick = () => {
+      endTyping();
+      state.fullscreen = false;
+      state.panel = '';
+      render();
+      el('enter').focus();
+    };
+    el('enter').onclick = () => { state.fullscreen = true; showPanel(''); };
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      if (state.panel) showPanel(state.panel === 'apps' ? 'tools' : '');
+    });
+    new ResizeObserver(layout).observe(el('stage'));
+    new ResizeObserver(layout).observe(el('viewer'));
+    render();
+  </script>
+</body>
+</html>
