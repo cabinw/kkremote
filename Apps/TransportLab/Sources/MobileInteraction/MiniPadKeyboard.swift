@@ -51,41 +51,32 @@ private struct MiniPadKeyStyle: ButtonStyle {
 
 struct MiniPadShortcutRow: View {
     var onKey: (String, [String]) -> Void
-    var onText: (String) -> Void
-    var onDictate: () -> Void
 
     private struct Shortcut: Identifiable {
         let id: String
         let title: String
-        let icon: String?
         let width: CGFloat
-        let key: String?
+        let key: String
         let modifiers: [String]
 
-        init(_ id: String, _ title: String, _ width: CGFloat, _ key: String?, _ modifiers: [String] = [], icon: String? = nil) {
+        init(_ id: String, _ title: String, _ width: CGFloat, _ key: String, _ modifiers: [String] = []) {
             self.id = id
             self.title = title
             self.width = width
             self.key = key
             self.modifiers = modifiers
-            self.icon = icon
         }
     }
 
     private static let groups: [[Shortcut]] = [
         [Shortcut("Slash", "/", 44, "/"), Shortcut("At", "@", 44, "2", ["shift"]), Shortcut("Backtick", "`", 44, "`")],
         [Shortcut("Tab", "Tab", 56, "tab"), Shortcut("Copy", "⌘C", 60, "c", ["cmd"]), Shortcut("Paste", "⌘V", 60, "v", ["cmd"])],
-        [Shortcut("Escape", "Esc", 44, "escape"), Shortcut("Interrupt", "⌃C", 44, "c", ["ctrl"])],
-        [Shortcut("Spotlight", "Spotlight", 50, " ", ["cmd"], icon: "magnifyingglass"),
-         Shortcut("InputSource", "Switch input source", 50, " ", ["ctrl"], icon: "globe"),
-         Shortcut("Dictate", "Dictate", 50, nil, icon: "mic")]
+        [Shortcut("Escape", "Esc", 44, "escape"), Shortcut("Interrupt", "⌃C", 44, "c", ["ctrl"])]
     ]
 
     var body: some View {
         GeometryReader { proxy in
-            // Leave the same side insets on both sides, including when letterboxing on larger pads.
             let scale = min(1.35, max(0.85, proxy.size.width / 669))
-            let contentWidth = 632 * scale
             let h = proxy.size.height
             ScrollView(.horizontal) {
                 HStack(spacing: 17 * scale) {
@@ -93,11 +84,10 @@ struct MiniPadShortcutRow: View {
                         HStack(spacing: 5 * scale) {
                             ForEach(Self.groups[index]) { shortcut in
                                 Button(shortcut.title) {
-                                    if let key = shortcut.key { onKey(key, shortcut.modifiers) }
-                                    else { onDictate() }
+                                    onKey(shortcut.key, shortcut.modifiers)
                                 }
-                                .buttonStyle(MiniPadKeyStyle(icon: shortcut.icon, title: shortcut.title,
-                                    fontSize: min(h * 0.43, (index == 0 ? 20 : (shortcut.icon == nil ? 15 : 19)) * scale),
+                                .buttonStyle(MiniPadKeyStyle(title: shortcut.title,
+                                    fontSize: min(h * 0.43, (index == 0 ? 20 : 15) * scale),
                                     capHeight: min(h, 33.3 * scale), radius: 8 * scale,
                                     background: MiniPadPalette.secondarySurface, foreground: MiniPadPalette.primaryText))
                                 .frame(width: shortcut.width * scale, height: h)
@@ -107,9 +97,11 @@ struct MiniPadShortcutRow: View {
                         }
                     }
                 }
-                .frame(minWidth: max(contentWidth, proxy.size.width), alignment: .center)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 8)
+                .frame(minWidth: proxy.size.width, alignment: .center)
             }
-            .scrollDisabled(contentWidth <= proxy.size.width)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .scrollIndicators(.hidden)
         }
         .accessibilityIdentifier("miniPadShortcutRow")

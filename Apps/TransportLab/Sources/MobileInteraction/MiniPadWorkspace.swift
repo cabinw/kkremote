@@ -19,6 +19,7 @@ struct MiniPadWorkspace<Video: View>: View {
     @State private var notice: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var trackpad = false
+    @State private var dockAtEnd = false
     @State private var cursor: CGPoint?
     @State private var refreshedDesktopCatalog = false
     @State private var draft: Draft?
@@ -93,7 +94,7 @@ struct MiniPadWorkspace<Video: View>: View {
                                     }
                                 }.frame(height: controls - topBarHeight - bottomBarHeight)
                                     .disabled(showingEntrance)
-                                MiniPadShortcutRow(onKey: key, onText: text, onDictate: { openDraft(true) })
+                                MiniPadShortcutRow(onKey: key)
                                     .frame(height: topBarHeight)
                                     .frame(height: bottomBarHeight, alignment: .top)
                                     .disabled(showingEntrance)
@@ -294,60 +295,94 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private func dockBar(width: CGFloat, rowHeight: CGFloat) -> some View {
         let catalog = DuoDockCatalog(model.remoteWindows, order: model.remoteDockOrder)
-        let count = catalog.apps.count + (desktop == nil ? 0 : 1)
-        return ZStack {
-            if count > 0 {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
-                        if let desktop {
-                            Button {
-                                guard sourceID != desktop.id else { return }
-                                beginEntrance()
-                                selectDesktop(desktop)
-                            } label: {
-                                Image(systemName: "desktopcomputer").font(.system(size: 25))
-                                    .frame(width: 48, height: rowHeight).contentShape(Rectangle())
-                            }.accessibilityLabel("Mac desktop").accessibilityIdentifier("miniPadDesktop")
-                        }
-                        ForEach(catalog.apps, id: \.dockKey) { app in
-                            let windows = catalog.windows[app.dockKey] ?? []
-                            if windows.count > 1 {
-                                Menu {
-                                    ForEach(windows) { window in
-                                        Button(window.title.isEmpty ? window.application : window.title) { model.selectRemoteWindow(window) }
-                                    }
-                                } label: { dockIcon(app, rowHeight: rowHeight) }
+        let sideInset = min(18, width * 0.025)
+        let buttonWidth: CGFloat = 44
+        let overlap: CGFloat = 12
+        let visibleWidth = max(0, width - 2 * (sideInset + buttonWidth))
+        // A full row ends halfway through an icon, even when the screen fits an exact multiple of 44 pt.
+        let peek: CGFloat = 0.55
+        let fullSlots = max(1, floor(visibleWidth / buttonWidth - peek))
+        let appWidth = max(buttonWidth, visibleWidth / (fullSlots + peek))
+        let itemCount = catalog.apps.count + (desktop == nil ? 0 : 1)
+        let overflows = CGFloat(itemCount) * appWidth > visibleWidth
+        return ZStack(alignment: .trailing) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    if let desktop {
+                        Button {
+                            guard sourceID != desktop.id else { return }
+                            beginEntrance()
+                            selectDesktop(desktop)
+                        } label: {
+                            Image(systemName: "desktopcomputer").font(.system(size: 25))
+                                .frame(width: appWidth, height: rowHeight).contentShape(Rectangle())
+                        }.accessibilityLabel("Mac desktop").accessibilityIdentifier("miniPadDesktop")
+                    }
+                    ForEach(catalog.apps, id: \.dockKey) { app in
+                        let windows = catalog.windows[app.dockKey] ?? []
+                        if windows.count > 1 {
+                            Menu {
+                                ForEach(windows) { window in
+                                    Button(window.title.isEmpty ? window.application : window.title) { model.selectRemoteWindow(window) }
+                                }
+                            } label: { dockIcon(app, width: appWidth, rowHeight: rowHeight) }
+                            .accessibilityLabel(app.application)
+                        } else {
+                            Button { model.selectRemoteWindow(app) } label: { dockIcon(app, width: appWidth, rowHeight: rowHeight) }
                                 .accessibilityLabel(app.application)
-                            } else {
-                                Button { model.selectRemoteWindow(app) } label: { dockIcon(app, rowHeight: rowHeight) }
-                                    .accessibilityLabel(app.application)
-                            }
                         }
                     }
                 }
-                .disabled(showingEntrance || model.catalogLoading || model.windowBusy).scrollIndicators(.hidden)
-                .frame(width: min(CGFloat(count) * 48, min(8 * 48, max(0, width - 122))))
+                // Let the last icon scroll completely clear of the fixed controls.
+                .padding(.trailing, overflows ? overlap + 4 : 0)
             }
-            HStack {
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.x > 0.5 && geometry.visibleRect.maxX >= geometry.contentSize.width - 1
+            } action: { _, atEnd in
+                dockAtEnd = atEnd
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .scrollIndicators(.hidden)
+            .disabled(showingEntrance || model.catalogLoading || model.windowBusy)
+            .accessibilityIdentifier("miniPadDockApps")
+            .overlay(alignment: .trailing) {
+                if overflows && !dockAtEnd {
+                    LinearGradient(stops: [
+                        .init(color: MiniPadPalette.surface.opacity(0), location: 0),
+                        .init(color: MiniPadPalette.surface.opacity(0.30), location: 0.48),
+                        .init(color: MiniPadPalette.surface, location: 1)
+                    ], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 24 + overlap)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .padding(.trailing, 2 * buttonWidth - overlap)
+
+            HStack(spacing: 0) {
                 Button { trackpad.toggle() } label: {
                     Image(systemName: trackpad ? "keyboard" : "rectangle.split.2x1")
-                        .font(.system(size: 23, weight: .regular)).frame(width: 44, height: rowHeight).contentShape(Rectangle())
+                        .font(.system(size: 23, weight: .regular)).frame(width: buttonWidth, height: rowHeight).contentShape(Rectangle())
                 }
                 .accessibilityLabel(trackpad ? "Show keyboard" : "Show trackpad")
                 .accessibilityIdentifier("miniPadInputMode")
-                Spacer()
                 Button(action: settings) {
                     Image(systemName: "gearshape").font(.system(size: 20, weight: .regular))
-                        .frame(width: 44, height: rowHeight).contentShape(Rectangle())
+                        .frame(width: buttonWidth, height: rowHeight).contentShape(Rectangle())
                 }.accessibilityLabel("Settings").accessibilityIdentifier("miniPadSettings")
-            }.foregroundStyle(MiniPadPalette.secondaryText).padding(.horizontal, 10)
-        }.buttonStyle(.plain).frame(height: rowHeight)
+            }
+            .foregroundStyle(MiniPadPalette.secondaryText)
+            .background(MiniPadPalette.surface)
+        }
+        .padding(.horizontal, sideInset)
+        .buttonStyle(.plain)
+        .frame(height: rowHeight)
     }
 
-    private func dockIcon(_ app: RemoteWindow, rowHeight: CGFloat) -> some View {
-        let iconSize = min(36, rowHeight)
+    private func dockIcon(_ app: RemoteWindow, width: CGFloat, rowHeight: CGFloat) -> some View {
+        let iconSize = min(40, rowHeight)
         return DockIcon(data: model.remoteAppIcons[app.dockKey], name: app.application)
-            .equatable().frame(width: iconSize, height: iconSize).frame(width: 48, height: rowHeight).contentShape(Rectangle())
+            .equatable().frame(width: iconSize, height: iconSize).frame(width: width, height: rowHeight).contentShape(Rectangle())
     }
 
     private func openDraft(_ dictation: Bool) {

@@ -37,6 +37,26 @@ final class MiniPadWorkspaceTests: XCTestCase {
     private var settings: XCUIElement { app.buttons["miniPadSettings"] }
     private var grid: XCUIElement { app.descendants(matching: .any).matching(identifier: "miniPadConnectionGrid").firstMatch }
 
+    private let shortcutNames = ["Slash", "At", "Backtick", "Tab", "Copy", "Paste", "Escape", "Interrupt"]
+
+    private func expectCompactControlBars() {
+        let shell = app.frame
+        let modeFrame = app.buttons["miniPadInputMode"].frame
+        let settingsFrame = settings.frame
+        XCTAssertEqual(modeFrame.midY, settingsFrame.midY, accuracy: 1)
+        XCTAssertGreaterThan(modeFrame.midX, shell.midX)
+        XCTAssertLessThanOrEqual(modeFrame.maxX, settingsFrame.minX + 1)
+        XCTAssertGreaterThan(settingsFrame.midX, shell.maxX - shell.width * 0.15)
+
+        let prefix = "miniPadShortcut-"
+        let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
+        let displayed = buttons.allElementsBoundByIndex.map(\.identifier)
+        XCTAssertEqual(Set(displayed), Set(shortcutNames.map { prefix + $0 }))
+        let first = app.buttons[prefix + "Slash"].frame
+        let last = app.buttons[prefix + "Interrupt"].frame
+        XCTAssertEqual(first.union(last).midX, shell.midX, accuracy: 2)
+    }
+
     private func expectDirectEntrance() {
         XCTAssertTrue(grid.waitForExistence(timeout: 3), "A single connection tap should immediately enter the Ink & Paper surface")
         let visibleInk = NSPredicate { _, _ in self.hasVisibleInk() }
@@ -130,6 +150,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
 
     #if targetEnvironment(simulator)
     private func expectInputAreaBetweenDockAndShortcuts() {
+        expectCompactControlBars()
         let mode = app.buttons["miniPadInputMode"]
         let shortcut = app.buttons["miniPadShortcut-Slash"]
         let keyboard = app.buttons["miniPadKey-q"].frame.union(app.buttons["miniPadKey-Space"].frame)
@@ -243,12 +264,12 @@ final class MiniPadWorkspaceTests: XCTestCase {
         let key = app.buttons["miniPadKey-q"]
         let rightmostKey = app.buttons["miniPadKey-p"]
         let space = app.buttons["miniPadKey-Space"]
-        let shortcutNames = ["Slash", "Tab", "Copy", "Paste", "Spotlight", "InputSource", "Dictate"]
         let shortcuts = shortcutNames.map {
             app.buttons["miniPadShortcut-" + $0]
         }
         let trackpad = app.descendants(matching: .any).matching(identifier: "miniPadTrackpad").firstMatch
         XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        expectCompactControlBars()
         XCTAssertTrue(key.isHittable)
         XCTAssertTrue(space.isHittable)
         XCTAssertTrue(settings.isHittable)
@@ -273,9 +294,6 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertGreaterThan(modeFrame.midY, shell.minY + shell.height * 0.40)
         XCTAssertLessThan(modeFrame.midY, shell.minY + shell.height * 0.85)
         XCTAssertEqual(key.frame.minX - shell.minX, shell.maxX - rightmostKey.frame.maxX, accuracy: 2)
-        XCTAssertEqual(modeFrame.midY, settingsFrame.midY, accuracy: 1)
-        XCTAssertLessThan(modeFrame.midX, shell.minX + shell.width * 0.15)
-        XCTAssertGreaterThan(settingsFrame.midX, shell.maxX - shell.width * 0.15)
         XCTAssertLessThanOrEqual(modeFrame.maxY, key.frame.minY + 1)
 
         mode.tap()
