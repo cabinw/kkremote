@@ -25,11 +25,11 @@
 </style>
 <main>
   <header><h1>Dot transfer</h1><output id="size" aria-label="Thumbnail resolution and byte size"></output></header>
-  <div class="screen"><canvas id="display" width="1280" height="800" aria-label="Desktop rendered entirely from falling colored dots"></canvas></div>
+  <div class="screen"><canvas id="display" width="1280" height="800" aria-label="Colored dots spreading into a clear desktop"></canvas></div>
   <footer>
     <button id="play" class="play" type="button">Replay</button>
-    <input id="position" type="range" min="0" max="4.5" step="0.01" value="0" aria-label="Transfer time in seconds">
-    <button id="still" type="button">Still</button>
+    <input id="position" type="range" min="0" max="9.6" step="0.01" value="0" aria-label="Transfer time in seconds">
+    <button id="reveal" type="button">From dots</button>
     <button id="choose" type="button">Open image…</button>
     <input id="source" type="file" accept="image/*" hidden>
   </footer>
@@ -38,26 +38,34 @@
 <script>
 "use strict";
 
-// The only bundled picture is a 48 × 30 thumbnail of a synthetic Finder desktop.
+// The first stage uses the same 48 × 30 thumbnail as the dot-only study.
 const fixture = "data:image/png;base64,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";
 const display = document.querySelector("#display");
 const position = document.querySelector("#position");
 const play = document.querySelector("#play");
+const settledTime = 4.5;
+const spreadStart = settledTime + .35;
+const fillEnd = 7.25;
+const focusStart = fillEnd + .15;
 const duration = Number(position.max);
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const tau = 2 * Math.PI;
-let thumbnail, points, sceneAspect;
+let thumbnail, points, sceneAspect, colorField, detailLevels, sharpImage, settledFrame;
 let elapsed = 0, frameRequest = 0, requestNumber = 0;
 
 function clamp(n, low, high) { return Math.min(high, Math.max(low, n)); }
+function smoothStep(value) {
+  const t = clamp(value, 0, 1);
+  return t * t * (3 - 2 * t);
+}
 function noise(seed) {
   let n = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b);
   n = Math.imul(n ^ (n >>> 13), 0xc2b2ae35);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-function prepareScene(image, bytes) {
-  // Full-sized local images end here. The animation only receives this small raster.
+function prepareScene(image, detail, bytes) {
+  // Screen positions stay in the coordinate system of the small preview for all stages.
   sceneAspect = image.naturalWidth / image.naturalHeight;
   const raster = document.createElement("canvas");
   raster.width = Math.max(1, Math.round(48 * Math.min(1, sceneAspect)));
@@ -73,6 +81,20 @@ function prepareScene(image, bytes) {
     ? size + " · " + (bytes / 1024).toFixed(2) + " KiB PNG"
     : size + " · " + (raster.width * raster.height * 3 / 1024).toFixed(2) + " KiB RGB";
   buildPoints();
+  // These two intermediate sizes bring back folder shapes before the finest text.
+  sharpImage = detail;
+  detailLevels = [96, 240].map(edge => {
+    const scale = Math.min(1, edge / Math.max(detail.naturalWidth, detail.naturalHeight));
+    const level = document.createElement("canvas");
+    level.width = Math.max(1, Math.round(detail.naturalWidth * scale));
+    level.height = Math.max(1, Math.round(detail.naturalHeight * scale));
+    const brush = level.getContext("2d", { alpha: false });
+    brush.fillStyle = "#08090c";
+    brush.fillRect(0, 0, level.width, level.height);
+    brush.imageSmoothingQuality = "high";
+    brush.drawImage(detail, 0, 0, level.width, level.height);
+    return level;
+  });
   resize();
 }
 
@@ -81,6 +103,13 @@ function buildPoints() {
   columns = Math.max(1, Math.round(80 * Math.min(1, sceneAspect)));
   rows = Math.max(1, Math.round(80 * Math.min(1, 1 / sceneAspect)));
   points = [];
+  settledFrame = null;
+  // One texel per settled point. With nearest-neighbor sampling, adjacent colors
+  // share one boundary even when that boundary lies between device pixels.
+  colorField = document.createElement("canvas");
+  colorField.width = columns;
+  colorField.height = rows;
+  const field = colorField.getContext("2d", { alpha: false });
   for (let col = 0; col < columns; col++) {
     const x = (col + .5) / columns;
     // Neighbouring columns carry the same pulse. A few travel ahead of the broad front.
@@ -89,12 +118,15 @@ function buildPoints() {
     for (let row = 0; row < rows; row++) {
       const y = (row + .5) / rows;
       const grain = noise(row * columns + col);
+      const color = sample(x, y);
+      field.fillStyle = color;
+      field.fillRect(col, row, 1, 1);
       points.push({
-        x, row,
+        x, row, color,
+        spreadDelay: .10 * y + .04 * (1 - Math.cos(tau * x)) / 2,
         start: -.48 + 2.40 * y + lane + .11 * Math.sin(tau * (x * 1.8 + y * 1.4)) + .13 * grain,
         travel: 3.0 + 3.6 * noise(col + 41) + grain * 1.3,
-        transit: .82 + .30 * noise(col + 29) + grain * .10,
-        color: sample(x, y)
+        transit: .82 + .30 * noise(col + 29) + grain * .10
       });
     }
   }
@@ -117,17 +149,82 @@ function sample(u, v) {
   return "rgb(" + channel(0) + "," + channel(1) + "," + channel(2) + ")";
 }
 
+function spreadColors(ctx, width, height, seconds) {
+  const px = width / columns, py = height / rows;
+  if (seconds < fillEnd) {
+    const spread = (seconds - spreadStart) / (fillEnd - spreadStart);
+    const startRadius = .31 * Math.min(px, py);
+    // Once the radius reaches the cell's farthest corner the whole color field
+    // is opaque. A one-device-pixel margin covers antialiasing on fractional bounds.
+    const endRadius = Math.hypot(px, py) / 2 + 1;
+    ctx.beginPath();
+    for (const dot of points) {
+      const t = smoothStep((spread - dot.spreadDelay) / (1 - dot.spreadDelay));
+      const r = startRadius + (endRadius - startRadius) * t;
+      const x = dot.x * width, y = (dot.row + .5) * py;
+      ctx.moveTo(x + r, y);
+      ctx.arc(x, y, r, 0, tau);
+    }
+    // Apply the union of all apertures to one field. Overlapping circles have
+    // no draw order, so a neighbor can never paint over the center's own color.
+    ctx.clip();
+    // The original antialiased edges remain underneath as the apertures open.
+    // Ease in the additional perimeter to avoid doubling a partly covered pixel.
+    ctx.globalAlpha = smoothStep((seconds - spreadStart) / .30);
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(colorField, 0, 0, width, height);
+}
+
+function revealDetail(ctx, width, height, seconds) {
+  const focus = (seconds - focusStart) / (duration - focusStart);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  if (focus >= .60) {
+    // Draw the original straight to the output. Fade the last opaque preview off
+    // it so even transparent image edges are composited against the backdrop once.
+    ctx.fillStyle = "#08090c";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(sharpImage, 0, 0, width, height);
+    ctx.globalAlpha = 1 - smoothStep((focus - .60) / .40);
+    if (ctx.globalAlpha > 0) ctx.drawImage(detailLevels[1], 0, 0, width, height);
+    return;
+  }
+  for (let i = 0; i < detailLevels.length; i++) {
+    const alpha = smoothStep((focus - i * .20) / .40);
+    if (alpha === 0) break;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(detailLevels[i], 0, 0, width, height);
+  }
+}
+
 function renderFrame(canvas, seconds) {
   const ctx = canvas.getContext("2d");
   const width = Math.min(canvas.width, canvas.height * sceneAspect);
   const height = width / sceneAspect;
   const px = width / columns, py = height / rows;
   const radius = .31 * Math.min(px, py);
-  ctx.fillStyle = "#08090c";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (seconds > spreadStart && seconds < fillEnd) {
+    if (!settledFrame || settledFrame.width !== canvas.width || settledFrame.height !== canvas.height) {
+      settledFrame = document.createElement("canvas");
+      settledFrame.width = canvas.width;
+      settledFrame.height = canvas.height;
+      renderFrame(settledFrame, settledTime);
+    }
+    ctx.drawImage(settledFrame, 0, 0);
+  } else {
+    ctx.fillStyle = "#08090c";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   ctx.save();
   ctx.translate((canvas.width - width) / 2, (canvas.height - height) / 2);
   ctx.beginPath(); ctx.rect(0, 0, width, height); ctx.clip();
+  if (seconds > spreadStart) {
+    spreadColors(ctx, width, height, seconds);
+    if (seconds > focusStart) revealDetail(ctx, width, height, seconds);
+    ctx.restore();
+    return;
+  }
   for (const dot of points) {
     const progress = clamp((seconds - dot.start) / dot.transit, 0, 1);
     if (progress === 0) continue;
@@ -189,20 +286,25 @@ function run() {
   frameRequest = requestAnimationFrame(tick);
 }
 function showStill() { pause(); elapsed = duration; draw(); }
-async function loadImage(url, bytes) {
-  const generation = ++requestNumber;
+async function decodeImage(url) {
   const image = new Image();
   image.src = url;
   await image.decode();
+  return image;
+}
+async function loadImage(url, bytes, detailURL = url) {
+  const generation = ++requestNumber;
+  const small = decodeImage(url);
+  const [image, detail] = await Promise.all([small, detailURL === url ? small : decodeImage(detailURL)]);
   if (generation !== requestNumber) return;
   pause();
-  elapsed = 0;
-  prepareScene(image, bytes);
+  elapsed = settledTime;
+  prepareScene(image, detail, bytes);
   if (reducedMotion.matches) showStill(); else run();
 }
 play.addEventListener("click", () => { if (frameRequest) { pause(); draw(); } else run(); });
 position.addEventListener("input", () => { pause(); elapsed = Number(position.value); draw(); });
-document.querySelector("#still").addEventListener("click", showStill);
+document.querySelector("#reveal").addEventListener("click", () => { elapsed = settledTime; run(); });
 const fileInput = document.querySelector("#source");
 document.querySelector("#choose").addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", async () => {
@@ -217,8 +319,12 @@ fileInput.addEventListener("change", async () => {
 });
 reducedMotion.addEventListener("change", () => { if (reducedMotion.matches) showStill(); });
 new ResizeObserver(resize).observe(display.parentElement);
-loadImage(fixture, atob(fixture.split(",")[1]).length).then(() => {
-  window.dotStudy = { duration, renderFrame };
+loadImage(fixture, atob(fixture.split(",")[1]).length, "../../testing/data/mini-pad/finder-desktop.webp").then(() => {
+  window.dotStudy = { duration, settledTime, fillEnd, renderFrame };
+}).catch(() => {
+  const notice = document.querySelector("#notice");
+  notice.textContent = "The sample desktop could not be opened. Choose a local image to preview.";
+  notice.hidden = false;
 });
 </script>
 </html>
