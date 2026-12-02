@@ -1,6 +1,10 @@
 import SwiftUI
 import AVFoundation
 import WebRTC
+#if os(iOS)
+import CoreImage
+import ImageIO
+#endif
 
 /// One bounded latest-frame slot per view. enqueue is an API submission, never a display timestamp.
 final class SampleBufferRenderer: NSObject, RTCVideoRenderer, PresentationObserver {
@@ -14,6 +18,10 @@ final class SampleBufferRenderer: NSObject, RTCVideoRenderer, PresentationObserv
     func recordSurface(pixelRect:CGRect?) {
         lock.lock();surfacePixelRect=pixelRect;lock.unlock()
     }
+    #if os(iOS)
+    var entranceFrameRequest: MiniPadFrameRequest?
+    private var submittedEntrance: UUID?
+    #endif
     private let imageTransform:((CVPixelBuffer,CGSize?)->CVPixelBuffer?)?
     private struct Pending {
         let frame: RTCVideoFrame
@@ -133,6 +141,13 @@ final class SampleBufferRenderer: NSObject, RTCVideoRenderer, PresentationObserv
             attachments.first?[kCMSampleAttachmentKey_DisplayImmediately] = true
         }
         renderer.enqueue(sample)
+        #if os(iOS)
+        if let request = entranceFrameRequest, request.track === track, submittedEntrance != request.id {
+            submittedEntrance = request.id
+            let nativeSize = CGSize(width: CVPixelBufferGetWidth(native.pixelBuffer), height: CVPixelBufferGetHeight(native.pixelBuffer))
+            request.encode(displayBuffer, nativeSize: nativeSize)
+        }
+        #endif
         record(.displayEnqueue, item, reason: "api_submission_not_presentation")
         lock.lock(); state.enqueued += 1;state.outputWidth=CVPixelBufferGetWidth(displayBuffer);state.outputHeight=CVPixelBufferGetHeight(displayBuffer); lock.unlock()
     }
@@ -190,6 +205,52 @@ struct ColorManagedVideo: NSViewRepresentable {
     static func dismantleNSView(_ view: VideoSurface, coordinator: SampleBufferRenderer) { coordinator.stop() }
 }
 #else
+/// One in-memory still of the selected desktop, taken after the same color
+/// conversion as the live surface. Other viewers leave this request unset.
+struct MiniPadFrameRequest {
+    let id: UUID
+    let track: RTCVideoTrack
+    let sourceAspect: CGFloat
+    let deliver: (Data) -> Void
+
+    func encode(_ buffer: CVPixelBuffer, nativeSize: CGSize) {
+        let aspect = sourceAspect
+        let deliver = self.deliver
+        DispatchQueue.global(qos: .userInitiated).async {
+            autoreleasepool {
+                let image = CIImage(cvPixelBuffer: buffer)
+                let extent = image.extent
+                // Match streamContent's top-leading clip of any padded encoder
+                // canvas. The displayed buffer may already be device-scaled.
+                let width = min(nativeSize.width, nativeSize.height * aspect)
+                let height = width / aspect
+                let w = extent.width * width / nativeSize.width
+                let h = extent.height * height / nativeSize.height
+                let crop = CGRect(x: extent.minX, y: extent.maxY - h, width: w, height: h)
+                let scale = min(1, 2048 / max(width, height))
+                let still = image.cropped(to: crop)
+                    .transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
+                    .transformed(by: CGAffineTransform(scaleX: width * scale / w, y: height * scale / h))
+                let context = CIContext(options: [.cacheIntermediates: false])
+                let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+                guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
+                      let jpeg = context.jpegRepresentation(of: still, colorSpace: sRGB, options: [quality: 0.92]) else { return }
+                DispatchQueue.main.async { deliver(jpeg) }
+            }
+        }
+    }
+}
+
+private struct MiniPadFrameRequestKey: EnvironmentKey {
+    static let defaultValue: MiniPadFrameRequest? = nil
+}
+
+extension EnvironmentValues {
+    var miniPadFrameRequest: MiniPadFrameRequest? {
+        get { self[MiniPadFrameRequestKey.self] }
+        set { self[MiniPadFrameRequestKey.self] = newValue }
+    }
+}
 final class VideoSurface: UIView {
     let videoLayer: AVSampleBufferDisplayLayer
     private let renderer:SampleBufferRenderer
@@ -221,11 +282,24 @@ final class VideoSurface: UIView {
 struct ColorManagedVideo: UIViewRepresentable {
     let track: RTCVideoTrack
     var desktopColors=false
+    @Environment(\.miniPadFrameRequest) private var entranceFrameRequest
+
+    init(track: RTCVideoTrack, desktopColors: Bool = false) {
+        self.track = track
+        self.desktopColors = desktopColors
+    }
     func makeCoordinator() -> SampleBufferRenderer {
         SampleBufferRenderer(imageTransform:desktopColors ? DesktopVideoColor().convert : nil)
     }
-    func makeUIView(context: Context) -> VideoSurface { context.coordinator.bind(track); return VideoSurface(renderer: context.coordinator,desktopColors:desktopColors) }
-    func updateUIView(_ view: VideoSurface, context: Context) { context.coordinator.bind(track) }
+    func makeUIView(context: Context) -> VideoSurface {
+        context.coordinator.entranceFrameRequest = entranceFrameRequest
+        context.coordinator.bind(track)
+        return VideoSurface(renderer: context.coordinator,desktopColors:desktopColors)
+    }
+    func updateUIView(_ view: VideoSurface, context: Context) {
+        context.coordinator.entranceFrameRequest = entranceFrameRequest
+        context.coordinator.bind(track)
+    }
     static func dismantleUIView(_ view: VideoSurface, coordinator: SampleBufferRenderer) { coordinator.stop() }
 }
 #endif

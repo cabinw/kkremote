@@ -12,6 +12,8 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private enum Entrance { case inactive, waitingForCatalog, openingDesktop }
     @State private var entrance = Entrance.inactive
+    @State private var entranceID = UUID()
+    @State private var firstFrameJPEG: Data?
     @State private var notice: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var trackpad = false
@@ -144,11 +146,14 @@ struct MiniPadWorkspace<Video: View>: View {
                 entrance = .inactive
             }
         }
-        .task(id: entrance) {
-            guard entrance != .inactive else { return }
+        .onChange(of: entrance) { _, next in
+            if next == .inactive { firstFrameJPEG = nil }
+        }
+        .task(id: liveDesktopReady ? Entrance.inactive : entrance) {
+            guard entrance != .inactive, !liveDesktopReady else { return }
             let expected = entrance
             do { try await Task.sleep(for: .seconds(28)) } catch { return }
-            guard model.running, entrance == expected else { return }
+            guard model.running, entrance == expected, !liveDesktopReady else { return }
             notice = expected == .waitingForCatalog ? "The Mac didn’t provide a desktop. Tap to retry." : "The desktop didn’t arrive. Tap to reconnect."
             entrance = .inactive
             model.stop()
@@ -156,7 +161,13 @@ struct MiniPadWorkspace<Video: View>: View {
         .onChange(of: sourceID) { old, new in
             cursor = nil
             draft = nil
-            if !old.isEmpty && new.isEmpty { entrance = .inactive }
+            if !old.isEmpty && old != new { entrance = .inactive }
+        }
+        .onChange(of: model.track.map(ObjectIdentifier.init)) { old, new in
+            if entrance == .openingDesktop, old != nil, old != new {
+                entranceID = UUID()
+                firstFrameJPEG = nil
+            }
         }
         .onChange(of: lease) { _, _ in cursor = nil; draft = nil }
         .onChange(of: model.canControl) { _, enabled in if !enabled { draft = nil } }
@@ -166,6 +177,8 @@ struct MiniPadWorkspace<Video: View>: View {
     private func openDesktop() {
         guard !model.running else { return }
         notice = nil
+        entranceID = UUID()
+        firstFrameJPEG = nil
         connect()
         if model.running {
             entrance = .waitingForCatalog
@@ -192,9 +205,16 @@ struct MiniPadWorkspace<Video: View>: View {
             && model.sample.receiverDetails?.presentations.contains { $0.active && $0.enqueued > 0 } == true
     }
 
-    private var sourceAspect: CGFloat? {
-        guard let window = model.selectedRemoteWindow ?? desktop, window.heightPoints > 0, window.widthPoints > 0 else { return nil }
-        return CGFloat(window.widthPoints) / CGFloat(window.heightPoints)
+    private var entranceFrameRequest: MiniPadFrameRequest? {
+        guard entrance == .openingDesktop, firstFrameJPEG == nil, !model.windowBusy,
+              let window = model.selectedRemoteWindow, window.displayID != nil,
+              window.widthPoints > 0, window.heightPoints > 0, let track = model.track else { return nil }
+        let id = entranceID
+        return MiniPadFrameRequest(id: id, track: track, sourceAspect: window.widthPoints / window.heightPoints) { [weak track] jpeg in
+            guard entranceID == id, entrance == .openingDesktop, let track, model.track === track,
+                  model.selectedRemoteWindow?.id == window.id, !model.windowBusy else { return }
+            firstFrameJPEG = jpeg
+        }
     }
 
     private var picture: some View {
@@ -203,6 +223,7 @@ struct MiniPadWorkspace<Video: View>: View {
             if model.running {
                 if model.selectedRemoteWindow != nil && (model.track != nil || model.windowBusy) {
                     video()
+                        .environment(\.miniPadFrameRequest, entranceFrameRequest)
                         .overlay(alignment: .topLeading) {
                             if trackpad, let cursor, viewport.geometry.isValid {
                                 let p = viewport.geometry.displayPoint(for: cursor)
@@ -231,10 +252,11 @@ struct MiniPadWorkspace<Video: View>: View {
                     .foregroundStyle(.white).environment(\.colorScheme, .dark)
                 }
                 if entrance != .inactive {
-                    MiniPadConnectionGrid(preview: model.miniPadPreview, sourceAspect: sourceAspect,
+                    MiniPadConnectionGrid(preview: model.miniPadPreview, firstFrameJPEG: firstFrameJPEG,
                                           liveReady: liveDesktopReady) {
                         if liveDesktopReady { entrance = .inactive }
                     }
+                    .id(entranceID)
                 }
             }
         }

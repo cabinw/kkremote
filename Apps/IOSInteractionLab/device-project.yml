@@ -25,6 +25,8 @@ targets:
     sources:
       - ../TransportLab/Sources
       - ../TransportLab/Resources
+      - path: ../../docs/design/connect-animation/connect-demo.html
+        buildPhase: resources
     dependencies:
       - package: WebRTC
     settings:

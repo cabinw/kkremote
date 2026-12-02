@@ -22,6 +22,8 @@ targets:
     sources:
       - ../TransportLab/Sources
       - ../TransportLab/Resources
+      - path: ../../docs/design/connect-animation/connect-demo.html
+        buildPhase: resources
       - ../WPSReviewShared
       - WPSClient
     dependencies:

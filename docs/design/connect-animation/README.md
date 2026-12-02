@@ -44,6 +44,8 @@ python3 tools/compare.py mine
 
 参考视频与中间产物不入库。
 
-## 状态
+## Mini Pad 真机播放
 
-设计原型，尚未接入客户端。实时帧率只在无 GPU 的 headless Chrome 下测过（单帧约 15–25 ms），真机性能待验证。
+Duo 展开或 iPad mini 进入 Mini Pad 后，点 Mac 卡片即可播放。客户端把本页随 App 打包，在键盘上方用 WKWebView 运行同一个 Ink & Paper 渲染器。等待时间取决于实际连接。Host 的微缩图先到时，它先驱动 96 × 60 的点阵成像；清晰帧迟到时，画面停在彩色点阵。若视频先到，渲染器直接从该帧取色。最后的放大以当前视频视口为准，完整显示不同宽高比的桌面，然后交给实时视频。“减少动态效果”开启时，客户端在实时画面就绪后直接显示桌面。
+
+要在 Mac 上验证迟帧时的衔接，在仓库根目录运行 `swift Tests/MiniPadConnectionBridgeProbe.swift`。检查使用合成图像和本地 WKWebView。

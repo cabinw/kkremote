@@ -39,6 +39,8 @@ targets:
     sources:
       - Apps/TransportLab/Sources
       - Apps/TransportLab/Resources
+      - path: docs/design/connect-animation/connect-demo.html
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cabinw.kkremote.lab

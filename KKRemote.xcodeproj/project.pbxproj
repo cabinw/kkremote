@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		DA20CE52A23226C7411380C7 /* connect-demo.html in Resources */ = {isa = PBXBuildFile; fileRef = A3CF682AE14E706902D38E3F /* connect-demo.html */; };
 		48576D9259F83550C5C97882 /* MiniPadKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */; };
 		5B33D26BBB5E60FDF6017F17 /* MiniPadKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */; };
 		C76CB04BEB83F9AAA263EFBD /* MiniPadPanMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC042FB9680CDC069CB8520 /* MiniPadPanMotion.swift */; };
@@ -134,6 +135,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A3CF682AE14E706902D38E3F /* connect-demo.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "connect-demo.html"; sourceTree = "<group>"; };
 		79620D98B0E0E62B64A13372 /* MiniPadWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadWorkspace.swift; sourceTree = "<group>"; };
 		ABC042FB9680CDC069CB8520 /* MiniPadPanMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadPanMotion.swift; sourceTree = "<group>"; };
 		89B1E5E4419711C5B5EE8B52 /* MiniPadStartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadStartView.swift; sourceTree = "<group>"; };
@@ -220,6 +222,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0E87BF0850D2F6E560A61189 /* connect-animation */ = {
+			isa = PBXGroup;
+			children = (
+				A3CF682AE14E706902D38E3F /* connect-demo.html */,
+			);
+			name = "connect-animation";
+			path = "docs/design/connect-animation";
+			sourceTree = "<group>";
+		};
 		24A02167D8477A42308B68AF /* Config */ = {
 			isa = PBXGroup;
 			children = (
@@ -274,6 +285,7 @@
 			isa = PBXGroup;
 			children = (
 				24A02167D8477A42308B68AF /* Config */,
+				0E87BF0850D2F6E560A61189 /* connect-animation */,
 				B03F6AA764807728C439370D /* Resources */,
 				2C3B0AD9F2B0D6CF4FB1B3C5 /* Sources */,
 				83708F86525776A51424569F /* Products */,
@@ -420,6 +432,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA20CE52A23226C7411380C7 /* connect-demo.html in Resources */,
 				599E7A20147063F36EC69E09 /* Assets.xcassets in Resources */,
 				E25E845782DDE6AAEA9EFE6F /* Main10Probe.hevc in Resources */,
 				242608263EC9AF29EA19E88A /* Main10Probe.md in Resources */,

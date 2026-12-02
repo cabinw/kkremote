@@ -43,6 +43,7 @@
   #drop { position: fixed; inset: 0; z-index: 5; display: none; place-items: center; background: rgba(243, 237, 225, .85);
           font-size: 16px; letter-spacing: .06em; border: 2px dashed var(--ink-dim); }
   body.dragging #drop { display: grid; }
+  html.embedded body > :not(canvas) { display: none !important; }
 </style>
 </head>
 <body>
@@ -64,7 +65,12 @@
 <div id="drop">松开以使用这张图片作为远端画面</div>
 
 <script>
+// The packaged client sets the flag before the document loads.
+const embedded = window.KKRemoteEmbedded === true;
+function notifyClient(event) { window.webkit?.messageHandlers?.kkConnect?.postMessage(event); }
+if (embedded) document.documentElement.classList.add('embedded');
 window.addEventListener('error', e => {
+  if (embedded) { notifyClient('error'); return; }
   const d = document.createElement('pre');
   d.style.cssText = 'position:fixed;left:12px;right:12px;top:60px;z-index:9;margin:0;padding:10px 12px;border-radius:8px;background:#400;color:#fdd;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap';
   d.textContent = '脚本错误：' + e.message + (e.lineno ? '  (第 ' + e.lineno + ' 行)' : '');
@@ -193,7 +199,7 @@ window.addEventListener('error', e => {
 
   // 采样：远端画面 → 多级分辨率
   const FW = 1600, FH = 1000;
-  let full, lv1, cellRGB, cellLum, imgLabel = 'Demo 桌面 · 1600 × 1000';
+  let full, cellRGB, cellLum, imgLabel = 'Demo 桌面 · 1600 × 1000';
   function downscale(src, w, h) {
     let cur = src, cw = src.width, ch = src.height;
     while (cw / 2 >= w && ch / 2 >= h) {           // 逐级减半，取得接近区域平均的效果
@@ -205,22 +211,25 @@ window.addEventListener('error', e => {
     const og = o.getContext('2d'); og.imageSmoothingQuality = 'high'; og.drawImage(cur, 0, 0, w, h);
     return o;
   }
+  function readSamples(grid) {
+    const d = grid.getContext('2d').getImageData(0, 0, COLS, ROWS).data;
+    const rgb = new Uint8ClampedArray(COLS * ROWS * 3), lum = new Float32Array(COLS * ROWS);
+    for (let i = 0; i < COLS * ROWS; i++) {
+      rgb[i * 3] = d[i * 4]; rgb[i * 3 + 1] = d[i * 4 + 1]; rgb[i * 3 + 2] = d[i * 4 + 2];
+      lum[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
+    }
+    return [rgb, lum];
+  }
   function setSource(img, label) {
     full = document.createElement('canvas'); full.width = FW; full.height = FH;
     const g = full.getContext('2d');
     const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
     const s = Math.max(FW / iw, FH / ih);              // cover 裁切到 16:10
     g.drawImage(img, (FW - iw * s) / 2, (FH - ih * s) / 2, iw * s, ih * s);
-    lv1 = downscale(full, COLS, ROWS);
-    const d = lv1.getContext('2d').getImageData(0, 0, COLS, ROWS).data;
-    cellRGB = new Uint8ClampedArray(COLS * ROWS * 3); cellLum = new Float32Array(COLS * ROWS);
-    for (let i = 0; i < COLS * ROWS; i++) {
-      cellRGB[i * 3] = d[i * 4]; cellRGB[i * 3 + 1] = d[i * 4 + 1]; cellRGB[i * 3 + 2] = d[i * 4 + 2];
-      cellLum[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
-    }
+    [cellRGB, cellLum] = readSamples(downscale(full, COLS, ROWS));
     if (label) imgLabel = label;
   }
-  setSource(makeDemo(FW, FH));
+  if (!embedded) setSource(makeDemo(FW, FH));
 
   // ===========================================================================
   // 墨雨（与 dot_rain 同一套时间结构，Ink & Paper 配色）
@@ -287,6 +296,19 @@ window.addEventListener('error', e => {
   const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
   const [layer, lctx] = mk(), [bloom, blCtx] = mk(), [grain] = mk();
   let W, H, dpr, gridRect, finalRect, grainPattern;
+  let sourceAspect = COLS / ROWS;
+
+  function contain(rect, aspect) {
+    const w = Math.min(rect.w, rect.h * aspect), h = w / aspect;
+    return { x: rect.x + (rect.w-w)/2, y: rect.y + (rect.h-h)/2, w, h };
+  }
+  // The native video is aspect-fit. Enlarge the original 16:10 grid until
+  // its actual picture reaches the same bounds as the underlying video.
+  function nativeFinalRect() {
+    const picture = contain({x: 0, y: 0, w: W, h: H}, sourceAspect);
+    const w = Math.max(picture.w, picture.h * COLS / ROWS), h = w * ROWS / COLS;
+    return {x: (W-w)/2, y: (H-h)/2, w, h};
+  }
 
   function fitRect(fw, fh, offsetY) {
     const aw = W * fw, ah = H * fh;
@@ -300,7 +322,7 @@ window.addEventListener('error', e => {
     canvas.style.width = innerWidth + 'px'; canvas.style.height = innerHeight + 'px';
     bloom.width = Math.max(1, W >> 2); bloom.height = Math.max(1, H >> 2);
     gridRect = fitRect(0.74, 0.62, -0.03);
-    finalRect = fitRect(0.92, 0.76, -0.035);
+    finalRect = embedded ? nativeFinalRect() : fitRect(0.92, 0.76, -0.035);
     // 纸张颗粒
     grain.width = grain.height = 160;
     const gg = grain.getContext('2d'), id = gg.createImageData(160, 160);
@@ -308,7 +330,7 @@ window.addEventListener('error', e => {
     gg.putImageData(id, 0, 0);
     grainPattern = ctx.createPattern(grain, 'repeat');
   }
-  addEventListener('resize', resize);
+  addEventListener('resize', () => { resize(); if (embedded) scheduleNativePaint(); });
   resize();
 
   // ===========================================================================
@@ -325,17 +347,20 @@ window.addEventListener('error', e => {
       w: mix(gridRect.w, finalRect.w, zoom), h: mix(gridRect.h, finalRect.h, zoom),
     };
     const cell = R.w / COLS;
-    const corner = mix(0, 12 * dpr, zoom);
+    const handoff = embedded ? S(0.68, 1, zoom) : 0;
+    const corner = mix(0, 12 * dpr, zoom) * (1 - handoff);
 
     // 纸
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    ctx.fillStyle = rgb(...PAPER); ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = handoff ? rgb(...PAPER.map(v => v * (1 - handoff))) : rgb(...PAPER);
+    ctx.fillRect(0, 0, W, H);
 
     // 正式画面的“卡片”阴影
     if (zoom > 0) {
-      ctx.save(); ctx.globalAlpha = zoom;
+      ctx.save(); ctx.globalAlpha = zoom * (1 - handoff);
       ctx.shadowColor = 'rgba(40,40,60,0.28)'; ctx.shadowBlur = 40 * dpr; ctx.shadowOffsetY = 14 * dpr;
-      rr(ctx, R.x, R.y, R.w, R.h, corner); ctx.fillStyle = rgb(...PAPER); ctx.fill(); ctx.restore();
+      const card = embedded ? contain(R, sourceAspect) : R;
+      rr(ctx, card.x, card.y, card.w, card.h, corner); ctx.fillStyle = rgb(...PAPER); ctx.fill(); ctx.restore();
     }
 
     // 底纹暗点
@@ -451,20 +476,21 @@ window.addEventListener('error', e => {
 
     // ---- 真实画面：展开阶段从每个圆点里透出来（清晰原图，不做模糊过渡）；完全展开后直接显示 ----
     if (lens || imgFull) {
-      ctx.save(); rr(ctx, R.x, R.y, R.w, R.h, corner); ctx.clip();
+      const picture = embedded ? contain(R, sourceAspect) : R;
+      ctx.save(); rr(ctx, picture.x, picture.y, picture.w, picture.h, corner); ctx.clip();
       if (lens) ctx.clip(lens);
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
       ctx.globalAlpha = imgFull ? 1 : S(0, 0.35, tB / DB);
-      ctx.drawImage(full, R.x, R.y, R.w, R.h);
+      ctx.drawImage(full, picture.x, picture.y, picture.w, picture.h);
       ctx.restore(); ctx.globalAlpha = 1;
     }
 
     // 纸张颗粒
-    ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.05 * (1 - 0.6 * zoom);
+    ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.05 * (1 - 0.6 * zoom) * (1 - handoff);
     ctx.fillStyle = grainPattern; ctx.fillRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
 
-    updateStatus(T, tc);
+    if (!embedded) updateStatus(T, tc);
   }
 
   // ===========================================================================
@@ -489,6 +515,82 @@ window.addEventListener('error', e => {
   // ===========================================================================
   const qs = new URLSearchParams(location.search);
   let T = 0, connectAt = CONNECT, speed = 1, playing = true, last = performance.now();
+  // In the client, incoming media drives the same renderer as the demo.
+  // A thumbnail can finish forming before the first video frame is decoded.
+  // Hold those dots until we have a sharp image for the expanding apertures.
+  let nativeRAF = 0, nativeFinished = false, reducedMotion = false, refinement = null;
+  function nativeSamples(source) {
+    const grid = document.createElement('canvas'); grid.width = COLS; grid.height = ROWS;
+    const g = grid.getContext('2d');
+    const box = contain({x: 0, y: 0, w: COLS, h: ROWS}, sourceAspect);
+    g.fillStyle = rgb(...PAPER); g.fillRect(0, 0, COLS, ROWS);
+    const small = downscale(source, Math.max(1, Math.ceil(box.w)), Math.max(1, Math.ceil(box.h)));
+    g.drawImage(small, box.x, box.y, box.w, box.h);
+    return readSamples(grid);
+  }
+  function paintNative(now) {
+    nativeRAF = 0;
+    const hold = DA + DH, end = hold + DB + DZ;
+    const limit = connectAt + (full ? end : hold);
+    if (reducedMotion) T = Number.isFinite(limit) ? limit : 0.87;
+    else T = Math.min(limit, T + Math.max(0, now - last) / 1000);
+    last = now;
+    if (refinement) {
+      const {start, previous, next} = refinement;
+      const t = S(0, 0.24, T - start);
+      for (let i = 0; i < cellRGB.length; i++) cellRGB[i] = mix(previous[0][i], next[0][i], t);
+      for (let i = 0; i < cellLum.length; i++) cellLum[i] = mix(previous[1][i], next[1][i], t);
+      if (t >= 1) refinement = null;
+    }
+    render(T);
+    if (full && T >= limit) {
+      if (!nativeFinished) { nativeFinished = true; notifyClient('finished'); }
+    } else if (!reducedMotion && T < limit) {
+      nativeRAF = requestAnimationFrame(paintNative);
+    }
+  }
+  function scheduleNativePaint() {
+    if (!nativeRAF) { last = performance.now(); nativeRAF = requestAnimationFrame(paintNative); }
+  }
+  if (embedded) {
+    connectAt = Infinity;
+    window.kkConnect = Object.freeze({
+      preview({columns, rows, rgb: encoded, aspect}) {
+        if (cellRGB) return;
+        if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 1 || rows < 1 ||
+            !Number.isFinite(aspect) || aspect <= 0) return;
+        const bytes = atob(encoded);
+        if (bytes.length !== columns * rows * 3) return;
+        const cv = document.createElement('canvas'); cv.width = columns; cv.height = rows;
+        const g = cv.getContext('2d'), data = g.createImageData(columns, rows);
+        for (let i = 0; i < columns * rows; i++) {
+          for (let j = 0; j < 3; j++) data.data[4*i+j] = bytes.charCodeAt(3*i+j);
+          data.data[4*i+3] = 255;
+        }
+        g.putImageData(data, 0, 0);
+        sourceAspect = aspect; finalRect = nativeFinalRect();
+        [cellRGB, cellLum] = nativeSamples(cv);
+        connectAt = T;
+        scheduleNativePaint();
+      },
+      async frame(url) {
+        if (full) return;
+        try {
+          const image = new Image(); image.src = url; await image.decode();
+          if (full) return;
+          full = image; sourceAspect = image.naturalWidth / image.naturalHeight;
+          finalRect = nativeFinalRect();
+          const next = nativeSamples(image);
+          if (cellRGB) refinement = {start: T, previous: [cellRGB.slice(), cellLum.slice()], next};
+          else { [cellRGB, cellLum] = next; connectAt = T; }
+          scheduleNativePaint();
+        } catch { notifyClient('error'); }
+      },
+      setReducedMotion(value) { reducedMotion = Boolean(value); scheduleNativePaint(); }
+    });
+    scheduleNativePaint(); notifyClient('ready');
+    return;
+  }
   if (qs.get('t') !== null) { T = parseFloat(qs.get('t')); playing = false; }        // ?t=6.5 冻结在某一时刻（截图用）
   if (qs.get('ui') === '0') for (const id of ['ui']) document.getElementById(id).style.display = 'none';
 
