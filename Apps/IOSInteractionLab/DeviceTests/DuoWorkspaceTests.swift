@@ -51,12 +51,6 @@ final class DuoWorkspaceTests: XCTestCase {
         let scrollArea = app.scrollViews.containing(.button, identifier: icon.identifier).firstMatch
         for _ in 0..<8 where !icon.isHittable && scrollArea.exists { scrollArea.swipeUp() }
         observe("Host did not send app icons") { ($0["dockIconCount"] as? Int ?? 0) > 0 }
-        if (state()["selected"] as? String ?? "").isEmpty {
-            let attachment = XCTAttachment(screenshot: app.screenshot())
-            attachment.name = "Duo-Dock-Applications"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
         XCTAssertTrue(icon.isEnabled)
         icon.tap()
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@",
@@ -98,7 +92,7 @@ final class DuoWorkspaceTests: XCTestCase {
         print("FOLD_POSE partial=\(state()["hingePartiallyOpen"] ?? false) closed=\(state()["hingeClosed"] ?? false)")
         try XCTSkipUnless(state()["hingePartiallyOpen"] as? Bool == true, "Place Duo in laptop posture")
         app.buttons["phoneConnect"].tap()
-        observe("Host catalog unavailable") { $0["supported"] as? Bool == true }
+        expectPicture(desktop: true)
         let a = app.buttons["duoKey-a"]
         XCTAssertTrue(a.waitForExistence(timeout: 5), "Use a horizontal fold with the inner display active")
         chooseFixtureFromDock()
@@ -182,7 +176,7 @@ final class DuoWorkspaceTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         app.buttons["duoDesktop"].tap()
-        app.buttons["显示完整桌面"].tap()
+        XCTAssertFalse(app.buttons["显示完整桌面"].exists)
         expectPicture(desktop: true)
         try expectPictureGeometry(desktop: true)
         XCTAssertGreaterThanOrEqual(surface.frame.maxY, windowBottom)
@@ -238,7 +232,7 @@ final class DuoWorkspaceTests: XCTestCase {
         try XCTSkipIf(posture["miniPadLayout"] as? Bool == true, "The unfolded display is covered by MiniPadWorkspaceTests")
         try XCTSkipIf(posture["hingePartiallyOpen"] as? Bool == true, "Use the separate folded-keyboard test for this posture")
         app.buttons["phoneConnect"].tap()
-        observe("Host catalog unavailable") { $0["supported"] as? Bool == true }
+        expectPicture(desktop: true)
         chooseFixtureFromDock()
         expectPicture(desktop: false)
         tapTrackpad()
@@ -248,7 +242,7 @@ final class DuoWorkspaceTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         app.buttons["duoDesktop"].tap()
-        app.buttons["显示完整桌面"].tap()
+        XCTAssertFalse(app.buttons["显示完整桌面"].exists)
         expectPicture(desktop: true)
         tapTrackpad()
         returnViaRecentIcon()

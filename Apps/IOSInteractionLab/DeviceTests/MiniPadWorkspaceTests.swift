@@ -1,7 +1,7 @@
+import CoreGraphics
 import XCTest
 
-/// Uses the active display and hinge as reported by the device. Never changes the layout preference
-/// or edits pairing settings. The full transition test uses the existing authenticated physical Host.
+/// Uses the active display and hinge. The physical test uses existing connection settings.
 final class MiniPadWorkspaceTests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.cabinw.kkremote.lab")
 
@@ -33,6 +33,41 @@ final class MiniPadWorkspaceTests: XCTestCase {
     private var settings: XCUIElement { app.buttons["miniPadSettings"] }
     private var grid: XCUIElement { app.descendants(matching: .any).matching(identifier: "miniPadConnectionGrid").firstMatch }
 
+    private func expectDirectEntrance() {
+        XCTAssertTrue(grid.waitForExistence(timeout: 3), "A single connection tap should immediately enter the Ink & Paper surface")
+        let visibleInk = NSPredicate { _, _ in self.hasVisibleInk() }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: visibleInk, object: nil)], timeout: 2),
+                       .completed, "The upper screen should already show ink on paper while the handshake is pending")
+        XCTAssertFalse(app.buttons["Show Desktop"].exists)
+        XCTAssertFalse(app.buttons["显示完整桌面"].exists)
+        XCTAssertFalse(app.staticTexts["Choose a window from the Dock"].exists)
+        XCTAssertFalse(app.staticTexts["选择窗口或桌面"].exists)
+    }
+
+    /// Sample only the connection surface, so the keyboard and system chrome cannot count as ink.
+    private func hasVisibleInk() -> Bool {
+        guard grid.exists, let snapshot = grid.screenshot().image.cgImage else { return false }
+        let width = 256
+        let height = 256
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        return pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return false }
+            context.draw(snapshot, in: CGRect(x: 0, y: 0, width: width, height: height))
+            var ink = 0
+            var paper = 0
+            for i in stride(from: 0, to: bytes.count, by: 4) {
+                let r = Int(bytes[i]), g = Int(bytes[i + 1]), b = Int(bytes[i + 2])
+                if r < 212 && g < 214 && b > r + 4 { ink += 1 }
+                if r > 224 && g > 215 && b > 195 { paper += 1 }
+            }
+            return ink >= 12 && paper > width * height / 3
+        }
+    }
+
     func testLaunchShowsCenteredSquareMacCardAndConnectionSettings() {
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertTrue(card.isHittable)
@@ -63,7 +98,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
         start.lifetime = .keepAlways
         add(start)
         card.tap()
-        XCTAssertTrue(grid.waitForExistence(timeout: 5), "The grid should appear while the Mac connection is pending")
+        expectDirectEntrance()
         XCTAssertTrue(app.buttons["miniPadKey-q"].exists)
         let pending = XCTAttachment(screenshot: app.screenshot())
         pending.name = "Mini Pad keyboard and connection grid"
@@ -74,6 +109,48 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertFalse(grid.exists)
         XCTAssertFalse(app.buttons["miniPadKey-q"].exists)
         XCTAssertEqual(metadata(app.otherElements["viewerState"])["running"] as? Bool, false)
+    }
+
+    func testSettingsConnectImmediatelyEntersInk() throws {
+        try XCTSkipUnless(card.label.contains("mini-pad-review.invalid"), "Requires the offline simulator profile")
+        settings.tap()
+        app.buttons["Connect"].tap()
+        expectDirectEntrance()
+        XCTAssertTrue(app.buttons["miniPadKey-q"].exists)
+    }
+
+    /// The isolated loopback Host delays its desktop catalog, then supplies the real selection and thumbnail.
+    func testDelayedCatalogOpensDesktopWithOneTap() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["MINIPAD_CATALOG_FIXTURE_PORT"] != nil && card.label.contains("127.0.0.1"),
+                          "Requires an isolated simulator and the delayed-catalog fixture")
+        settings.tap()
+        for (fieldName, variable) in [("Signaling port", "MINIPAD_CATALOG_FIXTURE_PORT"),
+                                      ("Media port", "MINIPAD_CATALOG_FIXTURE_MEDIA_PORT")] {
+            let port = try XCTUnwrap(environment[variable])
+            let field = app.textFields[fieldName]
+            field.coordinate(withNormalizedOffset: .init(dx: 0.99, dy: 0.5)).tap()
+            let count = (field.value as? String ?? "").count
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count))
+            field.typeText(port)
+            XCTAssertEqual(field.value as? String, port)
+        }
+        app.buttons["Done"].tap()
+        card.tap()
+        expectDirectEntrance()
+        let state = app.otherElements["viewerState"]
+        let selected = NSPredicate { _, _ in
+            let s = self.metadata(state)
+            return s["isDesktop"] as? Bool == true && (s["miniPadPreviewCells"] as? Int ?? 0) > 0
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: nil)], timeout: 20),
+                       .completed, "The delayed desktop should be selected automatically and supply its real thumbnail")
+        XCTAssertFalse(app.buttons["Show Desktop"].exists)
+        XCTAssertFalse(card.exists)
+        let displayed = NSPredicate { _, _ in (self.metadata(state)["displayEnqueued"] as? Int ?? 0) >= 2 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: displayed, object: nil)], timeout: 30),
+                       .completed, "Expected the dedicated Host's real video to be displayed")
+        XCTAssertTrue(grid.waitForNonExistence(timeout: 12), "The animation should hand off to the live desktop")
     }
     #endif
 
