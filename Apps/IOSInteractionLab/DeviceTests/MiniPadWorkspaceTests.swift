@@ -107,10 +107,22 @@ final class MiniPadWorkspaceTests: XCTestCase {
         let desktop = app.buttons["miniPadDesktop"]
         XCTAssertTrue(desktop.waitForExistence(timeout: 25), "The Host must advertise its physical main display")
         XCTAssertEqual(metadata(state)["supported"] as? Bool, true)
+        // The empty desktop area and the confirmation dialog both say “Show Desktop”.
+        // Save the background button's frame before the sheet or popover covers it.
+        let acceptButtons = app.buttons.matching(NSPredicate(format: "label == %@", "Show Desktop"))
+        let background = acceptButtons.firstMatch
+        let backgroundFrame = background.exists ? background.frame : nil
         desktop.tap()
-        let accept = app.buttons["Show Desktop"].firstMatch
-        XCTAssertTrue(accept.waitForExistence(timeout: 5))
-        accept.tap()
+        var confirmation: XCUIElement?
+        let dialogReady = NSPredicate { _, _ in
+            confirmation = acceptButtons.allElementsBoundByIndex.first { button in
+                button.isHittable && button.frame != backgroundFrame
+            }
+            return confirmation != nil
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: dialogReady, object: nil)], timeout: 6),
+                       .completed, "Expected the desktop-sharing confirmation dialog")
+        try XCTUnwrap(confirmation).tap()
         let ready = NSPredicate { _, _ in
             let snapshot = self.metadata(state)
             return snapshot["isDesktop"] as? Bool == true && snapshot["ready"] as? Bool == true
