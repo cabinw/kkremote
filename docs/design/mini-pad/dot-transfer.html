@@ -31,7 +31,7 @@
     <output id="status" aria-live="polite">Waiting for preview</output>
     <output id="size" aria-label="Thumbnail resolution and byte size" hidden></output>
   </header>
-  <div class="screen"><canvas id="display" width="1280" height="800" aria-label="Downward-flowing signal dots while waiting for a preview"></canvas></div>
+  <div class="screen"><canvas id="display" width="1280" height="800" aria-label="Still dots take on color, then flow down while waiting for a preview"></canvas></div>
   <footer>
     <button id="play" class="play" type="button">Replay</button>
     <input id="position" type="range" min="0" max="9.6" step="0.01" value="0" aria-label="Transfer time in seconds">
@@ -309,7 +309,7 @@ function updateControls() {
   position.disabled = waiting && reducedMotion.matches;
   position.max = waiting ? window.dotWaiting.period : duration;
   position.setAttribute("aria-label", waiting ? "Wait loop time in seconds" : "Transfer time in seconds");
-  display.setAttribute("aria-label", waiting ? "Downward-flowing signal dots while waiting for a preview" :
+  display.setAttribute("aria-label", waiting ? "Still dots take on color, then flow down while waiting for a preview" :
                        "Colored dots spreading into a clear desktop");
   document.querySelector("#status").hidden = !waiting;
   document.querySelector("#size").hidden = waiting;
@@ -363,7 +363,7 @@ function run() {
 function enterWaiting() {
   pause();
   waiting = true;
-  elapsed = window.dotWaiting.posterTime;
+  elapsed = reducedMotion.matches ? window.dotWaiting.posterTime : 0;
   handoffPhase = null;
   updateControls();
   draw();

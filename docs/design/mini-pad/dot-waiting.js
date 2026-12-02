@@ -1,7 +1,10 @@
 // Local, periodic signal field for the desktop connection study.
 (() => {
   "use strict";
-  const period = 2.5;
+  const period = 4.2;
+  const inkStart = .50, inkEnd = 1.60;
+  const flowStart = 1.85, flowEnd = 4.05;
+  const dry = [87, 82, 97];
   const tau = 2 * Math.PI;
   const backdrop = "#0b0023";
   const pitchInAtlas = 22;
@@ -53,21 +56,25 @@
     }
   }
 
-  // Periodic speed samples, from the reference's slow onset, late peak and
-  // short recovery. Integrating the smooth curve avoids stepping between speeds.
-  const speeds = [.29, .48, .65, .86, 1.20, 1.56, 1.82, 1.92, 1.26, .16, .29];
-  const distances = [0];
-  for (let i = 1; i < speeds.length; i++) {
-    distances.push(distances[i-1] + (speeds[i-1] + speeds[i]) / 2);
-  }
-  function motionAt(phase) {
-    const segments = speeds.length - 1;
-    const t = phase * segments, i = Math.min(segments - 1, Math.floor(t));
-    const u = t - i, delta = speeds[i+1] - speeds[i];
-    return {
-      speed: speeds[i] + delta * ramp(u),
-      distance: (distances[i] + speeds[i]*u + delta*u**3*(1-u/2)) / distances[segments]
-    };
+  // Paint is attached to a particular dot. Its deposit time and color are sampled
+  // once at the resting position, so the pigment travels with the dot after release.
+  function makeDrop(col, row, x, y) {
+    const key = (col + 1) * 827 + row;
+    const grain = hash(key);
+    const dx = x - .07, dy = (y - .31) * .58;
+    const angle = Math.atan2(dy, dx);
+    const fingers = 1 + .15*Math.sin(4*angle+.6) + .10*Math.cos(7*angle-.8);
+    const reach = Math.hypot(dx, dy) / fingers + .034*Math.sin(13*x+9*y) + .027*grain;
+    const entry = clamp(reach / 1.18) * .83;
+    const cool = Math.exp(-.5 * (((x-.04)/.105)**2 + ((y-.31)/.23)**2));
+    const warm = Math.exp(-.5 * (((x-.98)/.14)**2 + ((y-.59)/.25)**2));
+    const hue = Math.round((hues-1)*clamp(.35 + .32*x - .49*cool + .43*warm));
+    const tone = hue / (hues-1) * (tones.length-1);
+    const i = Math.floor(tone), f = tone-i;
+    const body = 1-ramp((y - .46 - .035*Math.cos(tau*x)) / .48);
+    const strength = clamp(.18 + (.22 + .30*grain)*body + (.39+.22*grain)*cool + (.35+.19*grain)*warm);
+    const pigment = tones[i].map((v,c) => 12 + (v+f*(tones[Math.min(i+1,tones.length-1)][c]-v)-12)*strength);
+    return {row, entry, hue, pigment, strength, tailSeed: hash(key+19397)};
   }
 
   let layout;
@@ -76,100 +83,66 @@
     const pitch = Math.max(1, Math.min(fieldWidth, fieldHeight) / 44, Math.max(fieldWidth, fieldHeight) / 108);
     const columns = Math.max(1, Math.round(fieldWidth / pitch)), rows = Math.max(1, Math.round(fieldHeight / pitch));
     const lanes = [];
-    const seed = n => [hash(n), hash(n + 52777), hash(n + 19397)];
-    for (let col = 0; col < columns; col++) {
-      const x = (col + .5) / columns;
-      // At this pitch, 4–6 rows carry a dot roughly a tenth of the field per cycle.
-      const steps = 4 + Math.floor(3 * hash(col + 293));
-      const left = Math.exp(-.5 * ((x - .025) / .071) ** 2);
-      const right = Math.exp(-.5 * ((x - .979) / .073) ** 2);
-      const marks = [];
-      // Start above the clip so new marks keep entering at its upper edge.
-      for (let row = -steps - 5; row < rows + 4; row++) {
-        const key = (col + 1) * 827 + row;
-        marks.push({row, a: seed(key), b: seed(key + steps)});
+    for (let col=0; col<columns; col++) {
+      const x = (col+.5)/columns;
+      const steps = 4+Math.floor(3*hash(col+293));
+      const drops = [];
+      // The extra rows enter from the top and leave at the bottom during flow.
+      for (let row=-steps-1; row<rows+4; row++) {
+        drops.push(makeDrop(col, row, x, (row+.5)/rows));
       }
-      lanes.push({x, steps, left, right, marks, edge: .034 * Math.cos(tau * (1.18*x + .13))});
+      lanes.push({x: x*fieldWidth, steps, drops});
     }
-    return {width, height, pitch, lanes, fieldWidth, fieldHeight};
-  }
-
-  function haze(ctx, x, y, rx, ry, rgb, alpha) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(rx, ry);
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    g.addColorStop(0, "rgba(" + rgb + "," + alpha + ")");
-    g.addColorStop(1, "rgba(" + rgb + ",0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(-1, -1, 2, 2);
-    ctx.restore();
+    return {width, height, fieldWidth, fieldHeight, pitch, rowPitch: fieldHeight/rows, lanes};
   }
 
   function render(canvas, seconds) {
     const width = canvas.width, height = canvas.height;
     if (!width || !height) return;
     if (!layout || layout.width !== width || layout.height !== height) layout = makeLayout(width, height);
-    const {pitch, lanes, fieldWidth, fieldHeight} = layout;
+    const {fieldWidth, fieldHeight, pitch, rowPitch, lanes} = layout;
+    const time = ((seconds % period) + period) % period;
+    const wash = clamp((time-inkStart)/(inkEnd-inkStart));
+    const flow = clamp((time-flowStart)/(flowEnd-flowStart));
+    // Distance and velocity both start at zero. Integer row travel brings the
+    // fully dry lattice back to exactly its opening positions at the loop seam.
+    const distance = flow - Math.sin(tau*flow)/tau;
+    const speed = 1 - Math.cos(tau*flow);
+    const wake = Math.max(0, speed-.45);
+    const retainedInk = 1-ramp((flow-.66)/.34);
+    const radius = .275*pitch, scale = pitch/pitchInAtlas;
     const ctx = canvas.getContext("2d");
-    const p = ((seconds % period + period) % period) / period;
-    const angle = tau * p;
-    const {distance: advect, speed} = motionAt(p);
-    const body = (.5 + .5*Math.cos(angle - tau*.47)) ** .83;
-    const firstSpark = (.5 + .5*Math.cos(angle - tau*.12)) ** 20;
-    const afterglow = (.5 + .5*Math.cos(angle - tau*.84)) ** 3;
-    const leftPulse = (.5 + .5*Math.cos(angle - tau*.20)) ** 1.19;
-    const rightPulse = (.5 + .5*Math.cos(angle - tau*.37)) ** .86;
-    const sink = -.047 * Math.sin(angle + .22);
-    const drift = ramp((p - .71)/.25);
-    const scale = pitch / pitchInAtlas;
     ctx.save();
     ctx.fillStyle = backdrop;
     ctx.fillRect(0, 0, width, height);
-    ctx.translate((width - fieldWidth)/2, (height - fieldHeight)/2);
+    ctx.translate((width-fieldWidth)/2, (height-fieldHeight)/2);
     ctx.beginPath(); ctx.rect(0, 0, fieldWidth, fieldHeight); ctx.clip();
-    haze(ctx, fieldWidth*.42, fieldHeight*(.34+sink), fieldWidth*.9, fieldHeight*.7,
-         "54,23,89", .09 + .23*body);
-    haze(ctx, fieldWidth*.03, fieldHeight*(.30+sink), fieldWidth*.18, fieldHeight*.43,
-         "103,61,132", .16*leftPulse);
-    haze(ctx, fieldWidth*.99, fieldHeight*(.57+sink), fieldWidth*.17, fieldHeight*.47,
-         "126,52,75", .20*rightPulse);
 
-    for (const lane of lanes) {
-      const x = lane.x * fieldWidth;
-      const shift = lane.steps * advect;
-      for (const mark of lane.marks) {
-        // At the seam the outgoing mark has the exact grain and vertical offset
-        // of the next mark in its column. No dot ever needs to reverse or jump.
-        const a = mark.a, b = mark.b;
-        const grain = a[0] + drift*(b[0]-a[0]);
-        const scatter = a[1] + drift*(b[1]-a[1]);
-        const tailSeed = a[2] + drift*(b[2]-a[2]);
-        const head = (mark.row + .5 + shift + (scatter-.5)*.49) * pitch;
-        const y = head / fieldHeight;
-        if (y < -.02 || y > 1.05) continue;
-        const v = y - sink;
-        const cool = lane.left * ramp((v+.015)/.18) * (1-ramp((v-.435)/.21));
-        const warm = lane.right * ramp((v-.14)/.36) * (1-ramp((v-.66)/.36));
-        const sheet = (1-ramp((v - .49 - lane.edge)/.33))*(.91 + .09*ramp(v/.16));
-        const light = .18*firstSpark*sheet + body*(.70*sheet + .06) + afterglow*(.12+.26*y)
-          + 1.85*cool*leftPulse + .97*warm*rightPulse;
-        const gate = ramp((light - .54*scatter + .035)/.44);
-        const hot = cool*leftPulse;
-        const alpha = clamp(.025 + .019*grain + gate*(.31 + .69*grain)*(1+.45*hot)*Math.min(1, light*1.52));
-        if (alpha < .029) continue;
-        const hue = Math.round((hues-1)*clamp(.36+.34*lane.x
-          - .51*cool*(.25+.85*leftPulse) + .36*warm*(.44+.65*rightPulse)));
-        const tail = Math.min(3.05, speed*(.14 + 1.54*tailSeed**2.65)*lane.steps/9);
-        const k = Math.round(tail / 3.05 * (lengths-1));
-        const factor = scale*(.92 + .12*grain + .025*speed + .075*hot);
-        const spriteH = textures[k], w = spriteWidth*factor;
-        ctx.globalAlpha = alpha;
-        ctx.drawImage(sprites, hue*spriteWidth, k*spriteHeight, spriteWidth, spriteH,
-          x-w/2, head - (spriteH-1-.55*pitchInAtlas/2)*factor, w, spriteH*factor);
+    for (const {x, steps, drops} of lanes) {
+      for (const drop of drops) {
+        const head = (drop.row + .5 + steps*distance)*rowPitch;
+        if (head < -radius || head > fieldHeight+4*pitch) continue;
+        const ink = ramp((wash-drop.entry)/.17)*retainedInk;
+        const tail = wake * ink * (.04 + 1.65*drop.tailSeed**2) * steps/6;
+        const k = Math.min(lengths-1, Math.round(tail*(lengths-1)/3.05));
+        if (k > 0) {
+          const h = textures[k];
+          ctx.globalAlpha = ink * drop.strength;
+          ctx.drawImage(sprites, drop.hue*spriteWidth, k*spriteHeight, spriteWidth, h,
+            x-spriteWidth*scale/2, head-(h-1)*scale+radius, spriteWidth*scale, h*scale);
+          ctx.globalAlpha = 1;
+        }
+        // All three stages use this same circle. Until gravity starts, the paint
+        // front can only change its RGB; it cannot change its size or position.
+        const p = drop.pigment;
+        const r = Math.round(dry[0] + (p[0]-dry[0])*ink);
+        const g = Math.round(dry[1] + (p[1]-dry[1])*ink);
+        const b = Math.round(dry[2] + (p[2]-dry[2])*ink);
+        ctx.fillStyle = "rgb("+r+","+g+","+b+")";
+        ctx.beginPath(); ctx.arc(x, head, radius, 0, tau); ctx.fill();
       }
     }
     ctx.restore();
   }
-  window.dotWaiting = Object.freeze({render, period, posterTime: .85});
+  window.dotWaiting = Object.freeze({render, period, posterTime: inkEnd});
 })();
