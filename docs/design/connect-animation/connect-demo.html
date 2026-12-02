@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>KKRemote · 连接动画 Demo（Ink &amp; Paper）</title>
+<style>
+  :root { --paper: #f3ede1; --ink: #28327a; --ink-dim: rgba(40, 50, 122, .55); --line: rgba(40, 50, 122, .16); --seal: #be3c28; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink);
+    font: 12px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  }
+  canvas { position: fixed; inset: 0; display: block; }
+
+  #brand { position: fixed; top: 20px; left: 26px; z-index: 2; display: flex; align-items: center; gap: 10px; }
+  #brand b { font-size: 15px; letter-spacing: .02em; }
+  #brand i { width: 9px; height: 9px; border-radius: 2px; background: var(--seal); transform: rotate(45deg); }
+
+  #status {
+    position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 2;
+    display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none;
+    transition: opacity .4s;
+  }
+  #status .main { font-size: 14px; font-weight: 600; letter-spacing: .04em; }
+  #status .sub { font-size: 11px; color: var(--ink-dim); letter-spacing: .06em; }
+  #status .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--seal); margin-right: 8px; vertical-align: 1px; }
+  #status.live .dot { background: #2f8f5b; }
+
+  #ui {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 3;
+    display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 999px;
+    background: rgba(255, 255, 255, .45); border: 1px solid var(--line); backdrop-filter: blur(8px);
+    opacity: .5; transition: opacity .25s;
+  }
+  #ui:hover { opacity: 1; }
+  #ui button, #ui label.btn {
+    all: unset; cursor: pointer; padding: 5px 12px; border-radius: 999px; color: var(--ink); font-size: 12px; white-space: nowrap;
+  }
+  #ui button:hover, #ui label.btn:hover { background: rgba(40, 50, 122, .08); }
+  #ui select { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+  #ui .sep { width: 1px; height: 16px; background: var(--line); }
+  #drop { position: fixed; inset: 0; z-index: 5; display: none; place-items: center; background: rgba(243, 237, 225, .85);
+          font-size: 16px; letter-spacing: .06em; border: 2px dashed var(--ink-dim); }
+  body.dragging #drop { display: grid; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="brand"><i></i><b>KKRemote</b></div>
+<div id="status"><div class="main"></div><div class="sub"></div></div>
+<div id="ui">
+  <button id="replay" title="R">↺ 重新播放</button>
+  <button id="arrive" title="空格">⇣ 立即收到首帧</button>
+  <span class="sep"></span>
+  <select id="speed" title="速度">
+    <option value="0.25">0.25×</option>
+    <option value="0.5">0.5×</option>
+    <option value="1" selected>1×</option>
+    <option value="2">2×</option>
+  </select>
+  <label class="btn">🖼 换图片<input id="file" type="file" accept="image/*" hidden /></label>
+</div>
+<div id="drop">松开以使用这张图片作为远端画面</div>
+
+<script>
+window.addEventListener('error', e => {
+  const d = document.createElement('pre');
+  d.style.cssText = 'position:fixed;left:12px;right:12px;top:60px;z-index:9;margin:0;padding:10px 12px;border-radius:8px;background:#400;color:#fdd;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap';
+  d.textContent = '脚本错误：' + e.message + (e.lineno ? '  (第 ' + e.lineno + ' 行)' : '');
+  document.body.appendChild(d);
+});
+(() => {
+  // ===========================================================================
+  // 时间线
+  //   连接中   ：Ink & Paper 点阵墨雨循环（2.5s 一个周期），直到“首帧到达”
+  //   落墨成像 ：墨滴自上而下落到格点上，变成远端画面颜色的半调点（低分辨率预览）
+  //   点阵展开 ：半调点扩张、相互融合，随即由真实画面接替
+  //   放大     ：真实画面放大到正式尺寸
+  // ===========================================================================
+  const COLS = 96, ROWS = 60;              // 16:10 远端屏幕
+  const LOOP = 2.5;
+  const CONNECT = 5.0;                     // 自动模拟：连接 5 秒后首帧到达
+  const DA = 1.6, DH = 0.4, DB = 1.4, DZ = 0.8;   // 落墨成像 / 预览停留 / 点阵展开 / 放大（首帧后共 4.2s）
+  const DOT = 0.5, TRAIL = 0.42, HOLD = 0.1;
+
+  const PAPER = [243, 237, 225];
+  const INK = { ambA: [40, 50, 122], ambB: [110, 42, 90], low: [30, 70, 110], spotL: [15, 20, 60], spotR: [190, 60, 40] };
+
+  const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+  const S = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };
+  const mix = (a, b, t) => a + (b - a) * t;
+  const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  function hash(a, b, s) {
+    let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(s | 0, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  function vnoise(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    return mix(mix(hash(xi, yi, 7), hash(xi + 1, yi, 7), u), mix(hash(xi, yi + 1, 7), hash(xi + 1, yi + 1, 7), u), v);
+  }
+  const fbm = (x, y) => vnoise(x, y) * 0.65 + vnoise(x * 2.3 + 11, y * 2.3 + 5) * 0.35;
+
+  // ===========================================================================
+  // Demo 远端画面：程序绘制一张桌面截图（也可拖入/选择自己的图片）
+  // ===========================================================================
+  function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+  function makeDemo(W = 1600, H = 1000) {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    // 壁纸
+    let gr = g.createLinearGradient(0, 0, W * 0.4, H);
+    gr.addColorStop(0, '#16224a'); gr.addColorStop(1, '#2b3f73');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    const blob = (x, y, r, c) => { const b = g.createRadialGradient(x, y, 0, x, y, r); b.addColorStop(0, c); b.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = b; g.fillRect(0, 0, W, H); };
+    blob(W * 0.92, H * 0.42, W * 0.42, 'rgba(255,150,80,0.95)');
+    blob(W * 0.78, H * 0.95, W * 0.30, 'rgba(255,196,120,0.65)');
+    blob(W * 0.18, H * 0.86, W * 0.30, 'rgba(140,96,240,0.55)');
+    blob(W * 0.05, H * 0.10, W * 0.25, 'rgba(60,180,200,0.35)');
+    // 菜单栏
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(0, 0, W, 30);
+    g.fillStyle = '#1d1d1f'; g.font = '600 15px -apple-system, "PingFang SC", sans-serif'; g.textBaseline = 'middle';
+    g.fillText('', 22, 16); g.fillText('Finder', 50, 16);
+    g.font = '15px -apple-system, "PingFang SC", sans-serif';
+    ['文件', '编辑', '显示', '前往', '窗口', '帮助'].forEach((t, i) => g.fillText(t, 118 + i * 52, 16));
+    g.textAlign = 'right'; g.fillText('周三 20:49', W - 22, 16); g.textAlign = 'left';
+
+    const win = (x, y, w, h, dark, title) => {
+      g.save(); g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 40; g.shadowOffsetY = 18;
+      rr(g, x, y, w, h, 14); g.fillStyle = dark ? '#1f2130' : '#fbfbfd'; g.fill(); g.restore();
+      g.save(); rr(g, x, y, w, h, 14); g.clip();
+      g.fillStyle = dark ? '#2a2c3d' : '#eceef3'; g.fillRect(x, y, w, 40);
+      ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => { g.beginPath(); g.arc(x + 22 + i * 20, y + 20, 6.5, 0, 7); g.fillStyle = c; g.fill(); });
+      g.fillStyle = dark ? '#c9cbe0' : '#3a3a3c'; g.font = '600 14px -apple-system, "PingFang SC", sans-serif';
+      g.textAlign = 'center'; g.fillText(title, x + w / 2, y + 21); g.textAlign = 'left';
+      return () => g.restore();
+    };
+    // 窗口 1：文件浏览
+    let end = win(240, 150, 740, 470, false, 'KKRemote 项目');
+    g.fillStyle = '#f1f2f6'; g.fillRect(240, 190, 180, 430);
+    g.font = '13px -apple-system, "PingFang SC", sans-serif';
+    ['个人收藏', '桌面', '文稿', '下载', '应用程序', '', '位置', 'iCloud 云盘'].forEach((t, i) => {
+      g.fillStyle = i === 0 || i === 6 ? '#9a9aa2' : '#3a3a3c'; g.fillText(t, 262, 220 + i * 30);
+    });
+    const icons = ['Host', 'Client', 'Shared', 'docs', 'Config', 'Tests', 'README.md', 'Package.swift'];
+    icons.forEach((t, i) => {
+      const cx = 470 + (i % 4) * 128, cy = 240 + Math.floor(i / 4) * 150;
+      const isFile = i >= 6;
+      if (isFile) { rr(g, cx - 26, cy - 34, 52, 66, 6); g.fillStyle = '#ffffff'; g.fill(); g.strokeStyle = '#d4d6de'; g.stroke(); g.fillStyle = '#4a90e2'; g.fillRect(cx - 16, cy - 10, 32, 4); g.fillRect(cx - 16, cy, 24, 4); }
+      else { rr(g, cx - 38, cy - 26, 76, 56, 8); g.fillStyle = '#58a6f5'; g.fill(); rr(g, cx - 38, cy - 34, 32, 14, 5); g.fill(); g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(cx - 38, cy - 10, 76, 2); }
+      g.fillStyle = '#2b2b2e'; g.textAlign = 'center'; g.fillText(t, cx, cy + 54); g.textAlign = 'left';
+    });
+    end();
+    // 窗口 2：代码编辑器
+    end = win(860, 360, 660, 430, true, 'StreamSession.swift');
+    const code = [
+      [['kw', 'final class '], ['ty', 'StreamSession'], ['pl', ' {']],
+      [['kw', '    private let '], ['pl', 'codec = '], ['ty', 'HEVCEncoder'], ['pl', '()']],
+      [['kw', '    private var '], ['pl', 'link: '], ['ty', 'QUICLink'], ['pl', '?']],
+      [['pl', '']],
+      [['kw', '    func '], ['fn', 'connect'], ['pl', '(to host: '], ['ty', 'Host'], ['pl', ') '], ['kw', 'async throws'], ['pl', ' {']],
+      [['pl', '        link = '], ['kw', 'try await '], ['ty', 'QUICLink'], ['pl', '.'], ['fn', 'open'], ['pl', '(host)']],
+      [['pl', '        '], ['kw', 'for await '], ['pl', 'frame '], ['kw', 'in '], ['pl', 'link!.frames {']],
+      [['pl', '            renderer.'], ['fn', 'present'], ['pl', '(frame, quality: .'], ['st', 'progressive'], ['pl', ')']],
+      [['pl', '        }']],
+      [['pl', '    }']],
+      [['pl', '}']],
+    ];
+    const col = { kw: '#ff7ab2', ty: '#7ee0c3', fn: '#6bb8ff', st: '#ffb86b', pl: '#e4e6f2' };
+    g.font = '15px ui-monospace, "SF Mono", Menlo, monospace';
+    code.forEach((line, i) => {
+      const y = 425 + i * 30; let x = 920;
+      g.fillStyle = '#5c5f78'; g.textAlign = 'right'; g.fillText(String(i + 1), 900, y); g.textAlign = 'left';
+      for (const [k, t] of line) { g.fillStyle = col[k]; g.fillText(t, x, y); x += g.measureText(t).width; }
+    });
+    end();
+    // 程序坞
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.25)'; g.shadowBlur = 24;
+    rr(g, W / 2 - 330, H - 96, 660, 80, 22); g.fillStyle = 'rgba(255,255,255,0.32)'; g.fill(); g.restore();
+    const dock = [['#3d8bff', '#1d5fd6'], ['#ff6b5e', '#d8342b'], ['#34c77b', '#1d9a59'], ['#ffd25e', '#f0a020'], ['#a87cff', '#6f45e0'],
+                  ['#2bd4d9', '#0e9aa8'], ['#ff8ac2', '#e0478f'], ['#ffffff', '#cfd3dc'], ['#26282f', '#0f1014']];
+    dock.forEach(([a, b], i) => {
+      const x = W / 2 - 306 + i * 68, y = H - 84;
+      const lg = g.createLinearGradient(0, y, 0, y + 56); lg.addColorStop(0, a); lg.addColorStop(1, b);
+      rr(g, x, y, 56, 56, 13); g.fillStyle = lg; g.fill();
+      g.fillStyle = i === 7 ? '#3d8bff' : 'rgba(255,255,255,0.85)';
+      g.beginPath(); g.arc(x + 28, y + 28, 11, 0, 7); g.fill();
+    });
+    return cv;
+  }
+
+  // 采样：远端画面 → 多级分辨率
+  const FW = 1600, FH = 1000;
+  let full, lv1, cellRGB, cellLum, imgLabel = 'Demo 桌面 · 1600 × 1000';
+  function downscale(src, w, h) {
+    let cur = src, cw = src.width, ch = src.height;
+    while (cw / 2 >= w && ch / 2 >= h) {           // 逐级减半，取得接近区域平均的效果
+      cw = Math.floor(cw / 2); ch = Math.floor(ch / 2);
+      const t = document.createElement('canvas'); t.width = cw; t.height = ch;
+      const tg = t.getContext('2d'); tg.imageSmoothingQuality = 'high'; tg.drawImage(cur, 0, 0, cw, ch); cur = t;
+    }
+    const o = document.createElement('canvas'); o.width = w; o.height = h;
+    const og = o.getContext('2d'); og.imageSmoothingQuality = 'high'; og.drawImage(cur, 0, 0, w, h);
+    return o;
+  }
+  function setSource(img, label) {
+    full = document.createElement('canvas'); full.width = FW; full.height = FH;
+    const g = full.getContext('2d');
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    const s = Math.max(FW / iw, FH / ih);              // cover 裁切到 16:10
+    g.drawImage(img, (FW - iw * s) / 2, (FH - ih * s) / 2, iw * s, ih * s);
+    lv1 = downscale(full, COLS, ROWS);
+    const d = lv1.getContext('2d').getImageData(0, 0, COLS, ROWS).data;
+    cellRGB = new Uint8ClampedArray(COLS * ROWS * 3); cellLum = new Float32Array(COLS * ROWS);
+    for (let i = 0; i < COLS * ROWS; i++) {
+      cellRGB[i * 3] = d[i * 4]; cellRGB[i * 3 + 1] = d[i * 4 + 1]; cellRGB[i * 3 + 2] = d[i * 4 + 2];
+      cellLum[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
+    }
+    if (label) imgLabel = label;
+  }
+  setSource(makeDemo(FW, FH));
+
+  // ===========================================================================
+  // 墨雨（与 dot_rain 同一套时间结构，Ink & Paper 配色）
+  // ===========================================================================
+  const spotL = (x, y) => Math.exp(-(((x - 0.05) / 0.08) ** 2 + ((y - 0.29) / 0.21) ** 2));
+  const spotR = (x, y) => Math.exp(-(((x - 0.99) / 0.14) ** 2 + ((y - 0.60) / 0.25) ** 2));
+  const fieldOut = new Float32Array(4);
+  function field(x, y) {
+    const L = 1.02 * spotL(x, y), R = 0.42 * spotR(x, y);
+    const amb = 0.68 * (1 - 0.78 * S(0.45, 1.05, y)) * (0.82 + 0.18 * Math.cos((x - 0.35) * 3.0));
+    const I = amb + L + R, wm = S(0.45, 0.95, x);
+    let cr = mix(INK.ambA[0], INK.ambB[0], wm), cg = mix(INK.ambA[1], INK.ambB[1], wm), cb = mix(INK.ambA[2], INK.ambB[2], wm);
+    const wbl = S(0.55, 1.0, y) * (1 - wm) * 0.5;
+    cr = mix(cr, INK.low[0], wbl); cg = mix(cg, INK.low[1], wbl); cb = mix(cb, INK.low[2], wbl);
+    const wl = L / I, wr = Math.min(1 - wl, 2.2 * R / I);
+    fieldOut[0] = I;
+    fieldOut[1] = cr * (1 - wl - wr) + INK.spotL[0] * wl + INK.spotR[0] * wr;
+    fieldOut[2] = cg * (1 - wl - wr) + INK.spotL[1] * wl + INK.spotR[1] * wr;
+    fieldOut[3] = cb * (1 - wl - wr) + INK.spotL[2] * wl + INK.spotR[2] * wr;
+    return fieldOut;
+  }
+  const MAXP = COLS * ROWS * 2;
+  const pCol = new Int16Array(MAXP), pRow = new Float32Array(MAXP), pT0 = new Float32Array(MAXP);
+  const pAcc = new Float32Array(MAXP), pLife = new Float32Array(MAXP), pGain = new Float32Array(MAXP);
+  let NP = 0;
+  for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) {
+    const x = (c + 0.5) / COLS, y = (r + 0.5) / ROWS, I = field(x, y)[0];
+    const wL = S(0.12, 0.55, spotL(x, y)), wR = S(0.12, 0.55, spotR(x, y));
+    let s = -0.35 + 0.85 * y, e = 0.95 + 0.45 * y;
+    s = mix(s, -0.35, wR); e = mix(e, 1.0, wR); s = mix(s, -0.6, wL); e = mix(e, 0.55, wL);
+    const nCoh = fbm(x * 5.0, y * 4.0);
+    const count = 1 + (hash(c, r, 5) < clamp(I - 0.35) * 0.5 ? 1 : 0);
+    for (let k = 0; k < count; k++) {
+      if (k === 0 && hash(c, r, 11) > Math.min(0.95, 0.3 + 0.85 * I)) continue;
+      let u = clamp((0.35 * nCoh + 0.65 * hash(c, r, 20 + k) - 0.1) / 0.8);
+      if (k === 1) u = clamp(u * 0.5 + 0.5 * hash(c, r, 31));
+      const t0 = s + (e - s) * u;
+      let life = 1.15 + 0.35 * hash(c, r, 40 + k) + 0.25 * y;
+      if (t0 > 0) life = Math.min(life, 2.45 - t0);
+      if (life < 0.4) continue;
+      pCol[NP] = c; pRow[NP] = r; pT0[NP] = t0;
+      pAcc[NP] = (7 + 6 * hash(c, r, 50 + k)) * (1 - 0.4 * wL) * (ROWS / 80);
+      pLife[NP] = life; pGain[NP] = 0.55 + 0.5 * hash(c, r, 60 + k);
+      NP++;
+    }
+  }
+
+  // 落墨成像：每个格点的落下时刻 / 下落距离 / 下落时长
+  const N = COLS * ROWS;
+  const aStart = new Float32Array(N), aFall = new Float32Array(N), aDrop = new Float32Array(N);
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const i = r * COLS + c, y = r / (ROWS - 1);
+    aFall[i] = 0.22 + 0.1 * hash(c, r, 71);
+    aDrop[i] = 2 + 2.5 * hash(c, r, 72);
+    const u = 0.62 * y + 0.24 * fbm(c * 0.09, r * 0.12) + 0.14 * hash(c, r, 73);
+    aStart[i] = u * (DA - aFall[i] - 0.12);
+  }
+
+  // ===========================================================================
+  // 画布
+  // ===========================================================================
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
+  const [layer, lctx] = mk(), [bloom, blCtx] = mk(), [grain] = mk();
+  let W, H, dpr, gridRect, finalRect, grainPattern;
+
+  function fitRect(fw, fh, offsetY) {
+    const aw = W * fw, ah = H * fh;
+    const w = Math.min(aw, ah * COLS / ROWS), h = w * ROWS / COLS;
+    return { x: (W - w) / 2, y: (H - h) / 2 + offsetY * H, w, h };
+  }
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.floor(innerWidth * dpr); H = Math.floor(innerHeight * dpr);
+    for (const cv of [canvas, layer]) { cv.width = W; cv.height = H; }
+    canvas.style.width = innerWidth + 'px'; canvas.style.height = innerHeight + 'px';
+    bloom.width = Math.max(1, W >> 2); bloom.height = Math.max(1, H >> 2);
+    gridRect = fitRect(0.74, 0.62, -0.03);
+    finalRect = fitRect(0.92, 0.76, -0.035);
+    // 纸张颗粒
+    grain.width = grain.height = 160;
+    const gg = grain.getContext('2d'), id = gg.createImageData(160, 160);
+    for (let i = 0; i < 160 * 160; i++) { const v = 200 + Math.random() * 55; id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255; }
+    gg.putImageData(id, 0, 0);
+    grainPattern = ctx.createPattern(grain, 'repeat');
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  // ===========================================================================
+  // 渲染
+  // ===========================================================================
+  const rgb = (r, g, b) => `rgb(${r | 0},${g | 0},${b | 0})`;
+
+  function render(T) {
+    const tc = T - connectAt;                         // 首帧到达后的时间
+    const tA = tc, tB = tc - DA - DH, tZ = tB - DB;
+    const zoom = tZ <= 0 ? 0 : ease(clamp(tZ / DZ));
+    const R = {
+      x: mix(gridRect.x, finalRect.x, zoom), y: mix(gridRect.y, finalRect.y, zoom),
+      w: mix(gridRect.w, finalRect.w, zoom), h: mix(gridRect.h, finalRect.h, zoom),
+    };
+    const cell = R.w / COLS;
+    const corner = mix(0, 12 * dpr, zoom);
+
+    // 纸
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    ctx.fillStyle = rgb(...PAPER); ctx.fillRect(0, 0, W, H);
+
+    // 正式画面的“卡片”阴影
+    if (zoom > 0) {
+      ctx.save(); ctx.globalAlpha = zoom;
+      ctx.shadowColor = 'rgba(40,40,60,0.28)'; ctx.shadowBlur = 40 * dpr; ctx.shadowOffsetY = 14 * dpr;
+      rr(ctx, R.x, R.y, R.w, R.h, corner); ctx.fillStyle = rgb(...PAPER); ctx.fill(); ctx.restore();
+    }
+
+    // 底纹暗点
+    const baseA = tB <= 0 ? 1 : 1 - S(0, 0.5, tB / DB);
+    if (baseA > 0) {
+      ctx.globalAlpha = baseA;
+      for (let r = 0; r < ROWS; r++) {
+        const k = 0.55 + 0.45 * (1 - r / (ROWS - 1)), m = 0.05 + 0.07 * k;
+        ctx.fillStyle = rgb(mix(PAPER[0], INK.ambA[0], m), mix(PAPER[1], INK.ambA[1], m), mix(PAPER[2], INK.ambA[2], m));
+        ctx.beginPath();
+        for (let c = 0; c < COLS; c++) {
+          const x = R.x + (c + 0.5) * cell, y = R.y + (r + 0.5) * cell;
+          ctx.moveTo(x + cell * 0.23, y); ctx.arc(x, y, cell * 0.23, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    lctx.clearRect(0, 0, W, H);
+    lctx.save();
+    rr(lctx, R.x, R.y, R.w, R.h, corner); lctx.clip();
+    lctx.lineCap = 'round';
+
+    // ---- 墨雨（连接中；首帧到达后被自上而下的成像波前替代并淡出）----
+    const rainA = tc < 0 ? 1 : 1 - S(0.2, 0.85, tA / DA);
+    if (rainA > 0) {
+      const front = tc < 0 ? -1 : (tA / DA) * 1.15 - 0.1;
+      const t = T % LOOP;
+      lctx.lineWidth = cell * DOT;
+      const rad = cell * DOT * 0.5;
+      for (let i = 0; i < NP; i++) {
+        let age = t - pT0[i]; age -= LOOP * Math.floor(age / LOOP);
+        const life = pLife[i]; if (age >= life) continue;
+        const a = pAcc[i], fa = Math.max(0, age - HOLD);
+        const row = pRow[i] + 0.5 * a * fa * fa; if (row > ROWS + 0.5) continue;
+        const x = (pCol[i] + 0.5) / COLS, y = (row + 0.5) / ROWS;
+        const mask = rainA * (front < 0 ? 1 : S(front - 0.06, front + 0.06, y));
+        const env = S(0, 0.08, age) * (1 - S(life * 0.72, life, age));
+        const f = field(x, y);
+        const k = Math.min(1, f[0] * pGain[i] * env * 1.05) * mask;
+        if (k < 0.02) continue;
+        const R8 = mix(PAPER[0], f[1], k), G8 = mix(PAPER[1], f[2], k), B8 = mix(PAPER[2], f[3], k);
+        const px = R.x + (pCol[i] + 0.5) * cell, py = R.y + (row + 0.5) * cell;
+        const ta = Math.max(0, fa - TRAIL), tailPy = R.y + (pRow[i] + 0.5 * a * ta * ta + 0.5) * cell;
+        if (py - tailPy > cell * 0.15) {
+          lctx.strokeStyle = `rgba(${R8 | 0},${G8 | 0},${B8 | 0},0.38)`;
+          lctx.beginPath(); lctx.moveTo(px, tailPy); lctx.lineTo(px, py); lctx.stroke();
+          const tm = Math.max(0, fa - TRAIL * 0.4), midPy = R.y + (pRow[i] + 0.5 * a * tm * tm + 0.5) * cell;
+          lctx.strokeStyle = `rgba(${R8 | 0},${G8 | 0},${B8 | 0},0.5)`;
+          lctx.beginPath(); lctx.moveTo(px, midPy); lctx.lineTo(px, py); lctx.stroke();
+        }
+        lctx.fillStyle = rgb(R8, G8, B8);
+        lctx.beginPath(); lctx.arc(px, py, rad, 0, Math.PI * 2); lctx.fill();
+      }
+    }
+
+    // ---- 画面点阵：落墨成像 → 点阵撑大 ----
+    const imgFull = tB >= DB;
+    const lens = tB > 0 && !imgFull ? new Path2D() : null;   // 展开阶段：每个点都是一扇“圆窗”，透出真实画面
+    if (tc > 0 && !imgFull) {
+      const r0 = cell * DOT * 0.5, rFull = cell * 0.74;
+      lctx.lineWidth = r0 * 2;
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        const i = r * COLS + c;
+        const ts = tA - aStart[i]; if (ts <= 0) continue;
+        const ir = cellRGB[i * 3], ig = cellRGB[i * 3 + 1], ib = cellRGB[i * 3 + 2];
+        const rH = cell * (0.13 + 0.37 * Math.pow(1 - cellLum[i], 0.85));   // 半调：越暗点越大
+        const px = R.x + (c + 0.5) * cell;
+        const u = clamp(ts / aFall[i]);
+        if (u < 1) {
+          // 下落中：墨色逐渐过渡成画面颜色
+          const dr = aDrop[i];
+          const row = r - dr + dr * u * u;
+          const w = S(0.25, 1, u), al = S(0, 0.15, u);
+          const cr = mix(PAPER[0], mix(INK.ambA[0], ir, w), al), cg = mix(PAPER[1], mix(INK.ambA[1], ig, w), al), cb = mix(PAPER[2], mix(INK.ambA[2], ib, w), al);
+          const py = R.y + (row + 0.5) * cell;
+          const ut = Math.max(0, u - 0.4), tailPy = R.y + (r - dr + dr * ut * ut + 0.5) * cell;
+          if (py - tailPy > cell * 0.15) {
+            lctx.strokeStyle = `rgba(${cr | 0},${cg | 0},${cb | 0},0.35)`;
+            lctx.beginPath(); lctx.moveTo(px, tailPy); lctx.lineTo(px, py); lctx.stroke();
+          }
+          lctx.fillStyle = rgb(cr, cg, cb);
+          lctx.beginPath(); lctx.arc(px, py, r0, 0, Math.PI * 2); lctx.fill();
+        } else {
+          // 落定：轻微弹跳，尺寸变成半调大小；点阵撑大阶段扩张到相互融合
+          const tl = ts - aFall[i];
+          const pop = 1 + 0.28 * Math.sin(Math.PI * clamp(tl / 0.16));
+          let rad = mix(r0, rH, S(0, 0.18, tl)) * pop;
+          if (tB > 0) {
+            const e = ease(clamp(tB / DB));                 // 整屏同时、缓慢地撑大
+            rad = mix(rad, rFull, e);
+          }
+          const py = R.y + (r + 0.5) * cell;
+          lctx.fillStyle = rgb(ir, ig, ib);
+          lctx.beginPath(); lctx.arc(px, py, rad, 0, Math.PI * 2); lctx.fill();
+          if (lens) { lens.moveTo(px + rad, py); lens.arc(px, py, rad, 0, Math.PI * 2); }
+        }
+      }
+    }
+    lctx.restore();
+
+    // 合成墨层 + 墨晕（正片叠底）
+    ctx.drawImage(layer, 0, 0);
+    const bloomA = tB <= 0 ? 0.35 : 0.35 * (1 - S(0, 0.8, tB / DB));
+    if (bloomA > 0.01) {
+      blCtx.clearRect(0, 0, bloom.width, bloom.height);
+      blCtx.drawImage(layer, 0, 0, bloom.width, bloom.height);
+      ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = bloomA;
+      ctx.drawImage(bloom, 0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    }
+
+    // ---- 真实画面：展开阶段从每个圆点里透出来（清晰原图，不做模糊过渡）；完全展开后直接显示 ----
+    if (lens || imgFull) {
+      ctx.save(); rr(ctx, R.x, R.y, R.w, R.h, corner); ctx.clip();
+      if (lens) ctx.clip(lens);
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.globalAlpha = imgFull ? 1 : S(0, 0.35, tB / DB);
+      ctx.drawImage(full, R.x, R.y, R.w, R.h);
+      ctx.restore(); ctx.globalAlpha = 1;
+    }
+
+    // 纸张颗粒
+    ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.05 * (1 - 0.6 * zoom);
+    ctx.fillStyle = grainPattern; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+
+    updateStatus(T, tc);
+  }
+
+  // ===========================================================================
+  // 状态文字
+  // ===========================================================================
+  const stEl = document.getElementById('status'), stMain = stEl.querySelector('.main'), stSub = stEl.querySelector('.sub');
+  let lastKey = '';
+  function updateStatus(T, tc) {
+    let key, main, sub, live = false;
+    if (tc < 0) { key = 'c' + (Math.floor(T * 2) % 4); main = '正在连接 MacBook Pro' + '·'.repeat(Math.floor(T * 2) % 4); sub = '建立加密通道'; }
+    else if (tc < DA + DH) { key = 'a'; main = '接收首帧'; sub = `低分辨率预览 · ${COLS} × ${ROWS}`; }
+    else if (tc < DA + DH + DB + DZ * 0.8) { key = 'b'; main = '画面就绪'; sub = '展开中'; }
+    else { key = 'd'; main = '已连接'; sub = imgLabel; live = true; }
+    if (key === lastKey) return;
+    lastKey = key;
+    stMain.innerHTML = '<span class="dot"></span>' + main; stSub.textContent = sub;
+    stEl.classList.toggle('live', live);
+  }
+
+  // ===========================================================================
+  // 控制
+  // ===========================================================================
+  const qs = new URLSearchParams(location.search);
+  let T = 0, connectAt = CONNECT, speed = 1, playing = true, last = performance.now();
+  if (qs.get('t') !== null) { T = parseFloat(qs.get('t')); playing = false; }        // ?t=6.5 冻结在某一时刻（截图用）
+  if (qs.get('ui') === '0') for (const id of ['ui']) document.getElementById(id).style.display = 'none';
+
+  function replay() { T = 0; connectAt = CONNECT; playing = true; }
+  function arrive() { if (T < connectAt) connectAt = T; else replay(); }
+  document.getElementById('replay').onclick = replay;
+  document.getElementById('arrive').onclick = arrive;
+  document.getElementById('speed').onchange = e => speed = parseFloat(e.target.value);
+  addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); arrive(); }
+    else if (e.code === 'KeyR') replay();
+  });
+
+  function loadFile(file) {
+    if (!file || !file.type.startsWith('image/')) return;
+    const img = new Image();
+    img.onload = () => { setSource(img, `${file.name} · ${img.naturalWidth} × ${img.naturalHeight}`); replay(); URL.revokeObjectURL(img.src); };
+    img.src = URL.createObjectURL(file);
+  }
+  document.getElementById('file').onchange = e => loadFile(e.target.files[0]);
+  addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
+  addEventListener('dragleave', e => { if (e.target === document.getElementById('drop')) document.body.classList.remove('dragging'); });
+  addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); loadFile(e.dataTransfer.files[0]); });
+
+  if (qs.get('sheet') !== null) {                     // ?sheet=1,6,7.5…：把这些时刻拼成 4 列总览图（离线检查用）
+    const times = qs.get('sheet').split(',').map(Number), cols = 4, rows = Math.ceil(times.length / cols);
+    const tw = Math.floor(W / cols), th = Math.floor(tw * H / W);
+    const sh = document.createElement('canvas'); sh.width = tw * cols; sh.height = th * rows;
+    const sg = sh.getContext('2d');
+    times.forEach((t, k) => { render(t); sg.drawImage(canvas, (k % cols) * tw, Math.floor(k / cols) * th, tw, th);
+      sg.fillStyle = '#be3c28'; sg.font = `${14 * dpr}px sans-serif`; sg.fillText('t=' + t + 's', (k % cols) * tw + 10, Math.floor(k / cols) * th + 22 * dpr); });
+    const img = new Image(); img.src = sh.toDataURL();
+    img.style.cssText = `position:fixed;left:0;top:0;width:${sh.width / dpr}px;height:${sh.height / dpr}px;z-index:20`;
+    document.body.appendChild(img);
+    return;
+  }
+  if (qs.get('still') !== null) {                     // ?t=..&still=1：只画几帧后停止（截图用）
+    let n = 0; const f = () => { render(T); if (++n < 6) requestAnimationFrame(f); }; requestAnimationFrame(f); return;
+  }
+  if (qs.get('bench') !== null) {                     // ?t=..&bench=1：测单帧耗时
+    const t0 = performance.now(); for (let k = 0; k < 20; k++) render(T + k * 0.016);
+    document.title = 'BENCH ' + ((performance.now() - t0) / 20).toFixed(2) + 'ms';
+    return;
+  }
+
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, 0.1); last = now;
+    if (playing) T += dt * speed;
+    try { render(T); } catch (err) { console.error(err); }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

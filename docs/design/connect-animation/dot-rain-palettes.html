@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dot Matrix Light Rain · Palettes</title>
+<style>
+  :root { --bg: #0b0023; --fg: #d9cffa; --fg-dim: rgba(217, 207, 250, .55); --chip: rgba(255,255,255,.06); --chip-on: rgba(255,255,255,.16); --line: rgba(255,255,255,.12); }
+  body.light { --fg: #2a2733; --fg-dim: rgba(42, 39, 51, .55); --chip: rgba(0,0,0,.04); --chip-on: rgba(0,0,0,.10); --line: rgba(0,0,0,.12); }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  html.ready { transition: background-color .45s ease; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; color: var(--fg);
+    font: 12px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  }
+
+  /* ---------- 顶部配色菜单 ---------- */
+  #menu {
+    position: fixed; top: 0; left: 0; right: 0; height: 76px; z-index: 3;
+    display: flex; gap: 6px; align-items: center; padding: 0 16px;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  }
+  #menu::-webkit-scrollbar { display: none; }
+  #menu .spacer { flex: 1 0 0; }
+  #menu .sep { flex: none; width: 1px; height: 34px; background: var(--line); margin: 0 6px; }
+  .pal {
+    all: unset; flex: none; cursor: pointer; position: relative;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding: 9px 12px 8px; border-radius: 12px; background: var(--chip);
+    transition: background .2s, transform .2s;
+  }
+  .pal:hover { background: var(--chip-on); }
+  .pal.on { background: var(--chip-on); box-shadow: inset 0 0 0 1px var(--line); }
+  .pal .sw { display: flex; }
+  .pal .sw i { width: 14px; height: 14px; border-radius: 50%; margin-left: -4px; box-shadow: 0 0 0 1.5px var(--bg); }
+  .pal .sw i:first-child { margin-left: 0; }
+  .pal .nm { font-size: 11px; color: var(--fg-dim); white-space: nowrap; letter-spacing: .01em; }
+  .pal.on .nm { color: var(--fg); font-weight: 600; }
+  .pal .tag {
+    position: absolute; top: -1px; right: 4px; font-size: 9px; padding: 0 5px; border-radius: 6px;
+    background: linear-gradient(90deg, #ff5e9c, #7a6bff); color: #fff; line-height: 14px;
+  }
+
+  /* ---------- 画布 ---------- */
+  #stage { position: fixed; top: 76px; bottom: 64px; left: 0; right: 0; display: grid; place-items: center; }
+  canvas { display: block; }
+
+  /* ---------- 名称 ---------- */
+  #title {
+    position: fixed; left: 28px; bottom: 74px; z-index: 2; pointer-events: none;
+    font-size: 30px; font-weight: 600; letter-spacing: -.01em; line-height: 1.05; color: var(--fg);
+    opacity: .9; transition: color .45s;
+  }
+  #title small { display: block; font-size: 11px; font-weight: 400; letter-spacing: .04em; color: var(--fg-dim); margin-top: 8px; }
+
+  /* ---------- 播放控制 ---------- */
+  #ui {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 3;
+    display: flex; gap: 12px; align-items: center;
+    padding: 7px 14px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line);
+    backdrop-filter: blur(8px); opacity: .55; transition: opacity .25s;
+  }
+  #ui:hover { opacity: 1; }
+  #ui button { all: unset; cursor: pointer; width: 22px; text-align: center; font-size: 14px; color: var(--fg); }
+  input[type=range] { width: 200px; accent-color: #9b7bff; }
+  select { background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; }
+  label { display: flex; gap: 4px; align-items: center; cursor: pointer; white-space: nowrap; }
+  @media (max-width: 720px) { #title { display: none; } }
+</style>
+</head>
+<body>
+<nav id="menu"></nav>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="title"></div>
+
+<div id="ui">
+  <button id="play" title="播放 / 暂停 (空格)">❚❚</button>
+  <input id="scrub" type="range" min="0" max="1000" value="0" title="时间轴" />
+  <select id="speed" title="速度">
+    <option value="0.25">0.25×</option>
+    <option value="0.5">0.5×</option>
+    <option value="1" selected>1×</option>
+    <option value="2">2×</option>
+  </select>
+  <label><input id="bloom" type="checkbox" checked />辉光</label>
+</div>
+
+<script>
+// 出错时在页面上直接显示，便于排查
+window.addEventListener('error', e => {
+  const d = document.createElement('pre');
+  d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:70px;z-index:9;margin:0;padding:10px 12px;border-radius:8px;background:#400;color:#fdd;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap';
+  d.textContent = '脚本错误：' + e.message + (e.lineno ? '  (第 ' + e.lineno + ' 行)' : '');
+  document.body.appendChild(d);
+});
+(() => {
+  // ---------------------------------------------------------------------------
+  // 动画参数：按参考视频测得（80×80 点阵，2.5 秒循环）
+  //  · 每个格点在自己的“出生时刻”亮起，静止约 0.1s 后像受重力一样缓慢加速下落，
+  //    寿命约 1.2–1.7s，只落 5–9 格，身后拖着衰减拖尾；
+  //  · 出生时刻自上而下扫过；左光斑最早（0.87s 最亮），右光斑 1.2s 最亮；
+  //    整体 1.3s 达峰，2.3s 回落。
+  // ---------------------------------------------------------------------------
+  const COLS = 80, ROWS = 80;
+  const LOOP = 2.5;
+  const GRID_FRACTION = 0.80;
+  const DOT = 0.5;
+  const TRAIL = 0.42;
+  const HOLD = 0.1;
+
+  // ---------------------------------------------------------------------------
+  // 配色
+  //   bg     背景          ambA / ambB  环境光（左 → 右渐变）
+  //   low    左下方色调     spotL        左上主光斑（最亮）   spotR  右侧副光斑
+  //   模式：prism 色相随位置与时间流动；flip 上下翻转（粒子上升）；light 浅底墨色
+  // ---------------------------------------------------------------------------
+  const PALETTES = [
+    { name: 'Original', group: 'base', raw: true, sw: ['#0b0023', '#7052e2', '#ffe6ff', '#ff9658'],
+      bg: '#0b0023', ambA: '#7052e2', ambB: '#a854a8', low: '#4632c8', spotL: '#ffe6ff', spotR: '#ff9658' },
+
+    { name: 'Arctic Bloom', group: 'ref', sw: ['#E6FBFF', '#7EE6FF', '#2861FF', '#C9A6FF'],
+      bg: '#040a26', ambA: '#7EE6FF', ambB: '#2861FF', low: '#2861FF', spotL: '#E6FBFF', spotR: '#C9A6FF' },
+    { name: 'Terracotta Dusk', group: 'ref', sw: ['#FFE6D9', '#FF8A6B', '#C85A49', '#5B2E56'],
+      bg: '#170914', ambA: '#FF8A6B', ambB: '#C85A49', low: '#5B2E56', spotL: '#FFE6D9', spotR: '#FF8A6B' },
+    { name: 'Forest Glow', group: 'ref', sw: ['#0B2D1B', '#4E7A4A', '#D9A652', '#EEF1D6'],
+      bg: '#04120a', ambA: '#4E7A4A', ambB: '#D9A652', low: '#0B2D1B', spotL: '#EEF1D6', spotR: '#D9A652' },
+    { name: 'Sunset Drift', group: 'ref', sw: ['#FFD8B4', '#E76A3C', '#C0809B', '#4B2145'],
+      bg: '#14061a', ambA: '#E76A3C', ambB: '#C0809B', low: '#4B2145', spotL: '#FFD8B4', spotR: '#E76A3C' },
+    { name: 'Ivory Taupe', group: 'ref', sw: ['#FAF6EC', '#E6D8C8', '#A89A8C', '#3A3732'],
+      bg: '#0d0c0b', ambA: '#E6D8C8', ambB: '#A89A8C', low: '#3A3732', spotL: '#FAF6EC', spotR: '#E6D8C8' },
+    { name: 'Earthy Olive', group: 'ref', sw: ['#3E4A22', '#9BAF88', '#E8D9C1', '#8B5E3C'],
+      bg: '#0e1107', ambA: '#9BAF88', ambB: '#3E4A22', low: '#8B5E3C', spotL: '#E8D9C1', spotR: '#8B5E3C' },
+    { name: 'Serene Mist', group: 'ref', sw: ['#B9D8FF', '#D8C5FF', '#D8F8E7', '#E6E9F0'],
+      bg: '#0b0d1f', ambA: '#D8C5FF', ambB: '#B9D8FF', low: '#D8F8E7', spotL: '#E6E9F0', spotR: '#B9D8FF' },
+    { name: 'Coral Velvet', group: 'ref', sw: ['#FFF3E6', '#FFC6A8', '#FF7B6B', '#B14E3C'],
+      bg: '#1a0706', ambA: '#FF7B6B', ambB: '#B14E3C', low: '#B14E3C', spotL: '#FFF3E6', spotR: '#FFC6A8' },
+    { name: 'Ocean Depths', group: 'ref', sw: ['#D7F9EE', '#36D9C6', '#0D7F7B', '#062A4A'],
+      bg: '#020b17', ambA: '#36D9C6', ambB: '#0D7F7B', low: '#062A4A', spotL: '#D7F9EE', spotR: '#36D9C6' },
+    { name: 'Mint Breeze', group: 'ref', sw: ['#E8FFF1', '#B8F2D6', '#3ED3A4', '#0E8F6E'],
+      bg: '#03130e', ambA: '#3ED3A4', ambB: '#0E8F6E', low: '#B8F2D6', spotL: '#E8FFF1', spotR: '#B8F2D6' },
+    { name: 'Aurora Blend', group: 'ref', sw: ['#FFE3E8', '#E7D6FF', '#C6CFFF', '#8EB7FF'],
+      bg: '#0d0a1f', ambA: '#E7D6FF', ambB: '#8EB7FF', low: '#C6CFFF', spotL: '#FFE3E8', spotR: '#8EB7FF' },
+
+    // —— 原创 ——
+    { name: 'Prism Spectrum', group: 'mine', desc: '色相随位置与时间流动的光谱雨', prism: true,
+      sw: ['#ff5e9c', '#ffd25e', '#4fe3c1', '#7a6bff'],
+      bg: '#06050d', ambA: '#ffffff', ambB: '#ffffff', low: '#ffffff', spotL: '#ffffff', spotR: '#ffffff' },
+    { name: 'Ember Rise', group: 'mine', desc: '画面翻转，火星自下而上升腾', flip: true,
+      sw: ['#fff0be', '#ffae2a', '#ff6a2a', '#6e1430'],
+      bg: '#120302', ambA: '#ff6a2a', ambB: '#c8281e', low: '#6e1430', spotL: '#fff0be', spotR: '#ffae2a' },
+    { name: 'Ink & Paper', group: 'mine', desc: '浅色宣纸底，墨点晕染，朱砂点缀', light: true,
+      sw: ['#f3ede1', '#28327a', '#6e2a5a', '#be3c28'],
+      bg: '#f3ede1', ambA: '#28327a', ambB: '#6e2a5a', low: '#1e466e', spotL: '#0f143c', spotR: '#be3c28' },
+  ];
+
+  const hex = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  // 深底模式下把偏暗的颜色等比例提亮到可发光的程度（保持色相）
+  const lift = (c, minMax) => { const m = Math.max(...c, 1); return m >= minMax ? c : c.map(v => Math.min(255, v * minMax / m)); };
+  // 浅淡的粉彩色在加色发光下会发白，把环境光亮度压到上限以内（保持色相）
+  const capLum = (c, maxLum) => { const l = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; return l <= maxLum ? c : c.map(v => v * maxLum / l); };
+
+  let P;                                  // 当前配色（已解析成 RGB）
+  function resolvePalette(def) {
+    const light = !!def.light || !!def.raw;            // raw：原版颜色不做提亮
+    return {
+      def, light: !!def.light, prism: !!def.prism, flip: !!def.flip,
+      bg: hex(def.bg),
+      ambA: light ? hex(def.ambA) : capLum(lift(hex(def.ambA), 200), 140),
+      ambB: light ? hex(def.ambB) : capLum(lift(hex(def.ambB), 200), 140),
+      low: light ? hex(def.low) : capLum(lift(hex(def.low), 170), 120),
+      spotL: light ? hex(def.spotL) : lift(hex(def.spotL), 235),
+      spotR: light ? hex(def.spotR) : lift(hex(def.spotR), 220),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+  const S = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };
+  const mix = (a, b, t) => a + (b - a) * t;
+  function hash(a, b, s) {
+    let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(s | 0, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  function vnoise(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y);
+    const xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    return mix(mix(hash(xi, yi, 7), hash(xi + 1, yi, 7), u),
+               mix(hash(xi, yi + 1, 7), hash(xi + 1, yi + 1, 7), u), v);
+  }
+  const fbm = (x, y) => vnoise(x, y) * 0.65 + vnoise(x * 2.3 + 11, y * 2.3 + 5) * 0.35;
+  const hsv = (h, s, v, out, o) => {           // h: 度
+    h = ((h % 360) + 360) % 360 / 60;
+    const i = Math.floor(h), f = h - i, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+    const r = [v, q, p, p, t, v][i], g = [t, v, v, q, p, p][i], b = [p, p, t, v, v, q][i];
+    out[o] = r * 255; out[o + 1] = g * 255; out[o + 2] = b * 255;
+  };
+
+  // ---------------------------------------------------------------------------
+  // 静态光照场
+  // ---------------------------------------------------------------------------
+  const spotL = (x, y) => Math.exp(-(((x - 0.05) / 0.08) ** 2 + ((y - 0.29) / 0.21) ** 2));
+  const spotR = (x, y) => Math.exp(-(((x - 0.99) / 0.14) ** 2 + ((y - 0.60) / 0.25) ** 2));
+  const intensity = (x, y) =>
+    1.02 * spotL(x, y) + 0.42 * spotR(x, y) +
+    0.68 * (1 - 0.78 * S(0.45, 1.05, y)) * (0.82 + 0.18 * Math.cos((x - 0.35) * 3.0));
+
+  let curT = 0;
+  const tmp = new Float32Array(6);
+  const fieldOut = new Float32Array(4);       // [亮度, r, g, b]
+  function field(x, y) {
+    const L = 1.02 * spotL(x, y);
+    const R = 0.42 * spotR(x, y);
+    const amb = 0.68 * (1 - 0.78 * S(0.45, 1.05, y)) * (0.82 + 0.18 * Math.cos((x - 0.35) * 3.0));
+    const I = amb + L + R;
+    const wm = S(0.45, 0.95, x);
+    let cr, cg, cb, sLr, sLg, sLb, sRr, sRg, sRb;
+    if (P.prism) {
+      // 光谱：色相沿对角线展开并随时间缓慢旋转
+      const h = 250 + x * 210 - y * 70 + curT * 48;
+      hsv(h, 0.72, 0.95, tmp, 0);
+      hsv(h + 170, 0.55, 1.0, tmp, 3);
+      cr = tmp[0]; cg = tmp[1]; cb = tmp[2];
+      sLr = 255; sLg = 248; sLb = 255;
+      sRr = tmp[3]; sRg = tmp[4]; sRb = tmp[5];
+    } else {
+      const A = P.ambA, B = P.ambB, Lo = P.low;
+      cr = mix(A[0], B[0], wm); cg = mix(A[1], B[1], wm); cb = mix(A[2], B[2], wm);
+      const wbl = S(0.55, 1.0, y) * (1 - wm) * 0.5;
+      cr = mix(cr, Lo[0], wbl); cg = mix(cg, Lo[1], wbl); cb = mix(cb, Lo[2], wbl);
+      [sLr, sLg, sLb] = P.spotL; [sRr, sRg, sRb] = P.spotR;
+    }
+    const wl = L / I, wr = Math.min(1 - wl, 2.2 * R / I);
+    fieldOut[0] = I;
+    fieldOut[1] = cr * (1 - wl - wr) + sLr * wl + sRr * wr;
+    fieldOut[2] = cg * (1 - wl - wr) + sLg * wl + sRg * wr;
+    fieldOut[3] = cb * (1 - wl - wr) + sLb * wl + sRb * wr;
+    return fieldOut;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 粒子（与配色无关，只生成一次）
+  // ---------------------------------------------------------------------------
+  const MAXP = COLS * ROWS * 2;
+  const pCol = new Int16Array(MAXP), pRow = new Float32Array(MAXP);
+  const pT0 = new Float32Array(MAXP), pAcc = new Float32Array(MAXP);
+  const pLife = new Float32Array(MAXP), pGain = new Float32Array(MAXP);
+  let NP = 0;
+  for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < ROWS; r++) {
+      const x = (c + 0.5) / COLS, y = (r + 0.5) / ROWS;
+      const I = intensity(x, y);
+      const wL = S(0.12, 0.55, spotL(x, y)), wR = S(0.12, 0.55, spotR(x, y));
+      let s = -0.35 + 0.85 * y, e = 0.95 + 0.45 * y;
+      s = mix(s, -0.35, wR); e = mix(e, 1.0, wR);
+      s = mix(s, -0.6, wL);  e = mix(e, 0.55, wL);
+      const nCoh = fbm(x * 5.0, y * 4.0);
+      const count = 1 + (hash(c, r, 5) < clamp(I - 0.35) * 0.5 ? 1 : 0);
+      for (let k = 0; k < count; k++) {
+        if (k === 0 && hash(c, r, 11) > Math.min(0.95, 0.3 + 0.85 * I)) continue;
+        let u = 0.35 * nCoh + 0.65 * hash(c, r, 20 + k);
+        u = clamp((u - 0.1) / 0.8);
+        if (k === 1) u = clamp(u * 0.5 + 0.5 * hash(c, r, 31));
+        const t0 = s + (e - s) * u;
+        let life = 1.15 + 0.35 * hash(c, r, 40 + k) + 0.25 * y;
+        if (t0 > 0) life = Math.min(life, 2.45 - t0);
+        if (life < 0.4) continue;
+        pCol[NP] = c; pRow[NP] = r; pT0[NP] = t0;
+        pAcc[NP] = (7 + 6 * hash(c, r, 50 + k)) * (1 - 0.4 * wL);
+        pLife[NP] = life;
+        pGain[NP] = 0.55 + 0.5 * hash(c, r, 60 + k);
+        NP++;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 画布
+  // ---------------------------------------------------------------------------
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
+  const [layer, lctx] = mk(), [base, bctx] = mk(), [bloomA, baCtx] = mk(), [bloomB, bbCtx] = mk(), [snap, sctx] = mk();
+  let size, dpr, cell, gx, gy, gw;
+  const qs = new URLSearchParams(location.search);
+  const SHEET = parseInt(qs.get('sheet') || '0', 10);
+
+  function drawBase() {
+    const bg = P.bg, tint = P.prism ? [120, 100, 200] : P.ambA;
+    bctx.fillStyle = `rgb(${bg})`;
+    bctx.fillRect(0, 0, size, size);
+    for (let r = 0; r < ROWS; r++) {
+      const rr = P.flip ? ROWS - 1 - r : r;
+      const k = 0.55 + 0.45 * (1 - rr / (ROWS - 1));
+      const m = P.light ? 0.05 + 0.07 * k : 0.14 + 0.2 * k;
+      bctx.fillStyle = `rgb(${Math.round(mix(bg[0], tint[0], m))},${Math.round(mix(bg[1], tint[1], m))},${Math.round(mix(bg[2], tint[2], m))})`;
+      bctx.beginPath();
+      for (let c = 0; c < COLS; c++) {
+        const x = gx + (c + 0.5) * cell, y = gy + (r + 0.5) * cell;
+        bctx.moveTo(x + cell * 0.23, y);
+        bctx.arc(x, y, cell * 0.23, 0, Math.PI * 2);
+      }
+      bctx.fill();
+    }
+  }
+
+  function resize() {
+    dpr = SHEET ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const css = SHEET || Math.floor(Math.min(innerWidth, innerHeight - 140));
+    size = Math.floor(css * dpr);
+    for (const cv of [canvas, layer, base, snap]) cv.width = cv.height = size;
+    canvas.style.width = canvas.style.height = css + 'px';
+    bloomA.width = bloomA.height = Math.max(1, size >> 2);
+    bloomB.width = bloomB.height = Math.max(1, size >> 3);
+    gw = size * GRID_FRACTION; cell = gw / COLS;
+    gx = gy = (size - gw) / 2;
+    if (P) drawBase();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 渲染
+  // ---------------------------------------------------------------------------
+  function render(t) {
+    curT = t;
+    const light = P.light, bg = P.bg;
+    lctx.clearRect(0, 0, size, size);
+    lctx.save();
+    lctx.beginPath(); lctx.rect(gx, gy, gw, gw); lctx.clip();
+    lctx.lineCap = 'round';
+    lctx.lineWidth = cell * DOT;
+    const rad = cell * DOT * 0.5;
+
+    for (let i = 0; i < NP; i++) {
+      let age = t - pT0[i];
+      age -= LOOP * Math.floor(age / LOOP);
+      const life = pLife[i];
+      if (age >= life) continue;
+      const a = pAcc[i];
+      const fa = Math.max(0, age - HOLD);
+      const row = pRow[i] + 0.5 * a * fa * fa;
+      if (row > ROWS + 0.5) continue;
+      const x = (pCol[i] + 0.5) / COLS, y = (row + 0.5) / ROWS;
+      const env = S(0, 0.08, age) * (1 - S(life * 0.72, life, age));
+      const f = field(x, y);
+      const b = f[0] * pGain[i] * env;
+      if (b < 0.02) continue;
+
+      let R8, G8, B8;
+      if (light) {
+        // 浅底：亮度 → 墨色浓度
+        const k = Math.min(1, b * 1.05);
+        R8 = Math.round(mix(bg[0], f[1], k)); G8 = Math.round(mix(bg[1], f[2], k)); B8 = Math.round(mix(bg[2], f[3], k));
+      } else {
+        const bb = Math.min(b, 1), hot = clamp(b - 1, 0, 0.35);
+        R8 = Math.round(Math.min(255, mix(f[1] * bb, 255, hot)));
+        G8 = Math.round(Math.min(255, mix(f[2] * bb, 248, hot)));
+        B8 = Math.round(Math.min(255, mix(f[3] * bb, 255, hot)));
+      }
+
+      const px = gx + (pCol[i] + 0.5) * cell;
+      const py = gy + (row + 0.5) * cell;
+      const ta = Math.max(0, fa - TRAIL);
+      const tailPy = gy + (pRow[i] + 0.5 * a * ta * ta + 0.5) * cell;
+      if (py - tailPy > cell * 0.15) {
+        lctx.strokeStyle = `rgba(${R8},${G8},${B8},0.38)`;
+        lctx.beginPath(); lctx.moveTo(px, tailPy); lctx.lineTo(px, py); lctx.stroke();
+        const tm = Math.max(0, fa - TRAIL * 0.4);
+        const midPy = gy + (pRow[i] + 0.5 * a * tm * tm + 0.5) * cell;
+        lctx.strokeStyle = `rgba(${R8},${G8},${B8},0.5)`;
+        lctx.beginPath(); lctx.moveTo(px, midPy); lctx.lineTo(px, py); lctx.stroke();
+      }
+      lctx.fillStyle = `rgb(${R8},${G8},${B8})`;
+      lctx.beginPath(); lctx.arc(px, py, rad, 0, Math.PI * 2); lctx.fill();
+    }
+    lctx.restore();
+
+    // 合成：深底用加色发光，浅底用正片叠底的墨晕
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(base, 0, 0);
+    ctx.save();
+    if (P.flip) { ctx.translate(0, size); ctx.scale(1, -1); }
+    ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
+    ctx.drawImage(layer, 0, 0);
+    if (bloomOn) {
+      baCtx.clearRect(0, 0, bloomA.width, bloomA.height);
+      baCtx.drawImage(layer, 0, 0, bloomA.width, bloomA.height);
+      if (light) {
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = 0.35; ctx.drawImage(bloomA, 0, 0, size, size);
+      } else {
+        bbCtx.clearRect(0, 0, bloomB.width, bloomB.height);
+        bbCtx.drawImage(bloomA, 0, 0, bloomB.width, bloomB.height);
+        ctx.globalAlpha = 0.3;  ctx.drawImage(bloomA, 0, 0, size, size);
+        ctx.globalAlpha = 0.22; ctx.drawImage(bloomB, 0, 0, size, size);
+      }
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------------------------------------------------------------------------
+  // 配色切换（旧画面快照淡出，实现平滑过渡）
+  // ---------------------------------------------------------------------------
+  const menu = document.getElementById('menu');
+  const titleEl = document.getElementById('title');
+  let current = -1, fadeStart = -1;
+  const FADE = 0.45;
+
+  function setPalette(i, animate = true) {
+    i = (i + PALETTES.length) % PALETTES.length;
+    if (i === current) return;
+    if (animate && current >= 0) {
+      sctx.clearRect(0, 0, size, size);
+      sctx.drawImage(canvas, 0, 0);
+      fadeStart = performance.now();
+    }
+    current = i;
+    P = resolvePalette(PALETTES[i]);
+    drawBase();
+    document.documentElement.style.setProperty('--bg', PALETTES[i].bg);
+    document.body.classList.toggle('light', P.light);
+    const def = PALETTES[i];
+    titleEl.innerHTML = def.name.replace(/ (.+)$/, '<br>$1') +
+      `<small>${def.desc ? def.desc : def.sw.map(c => c.toUpperCase()).join('  ·  ')}</small>`;
+    for (const b of menu.querySelectorAll('.pal')) b.classList.toggle('on', +b.dataset.i === i);
+    const on = menu.querySelector('.pal.on');
+    if (on && animate) on.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    // Safari 等浏览器在 file:// 下禁止修改地址（会抛 SecurityError），失败时忽略即可
+    if (!SHEET) { try { history.replaceState(null, '', '#' + encodeURIComponent(def.name.toLowerCase().replace(/[^a-z]+/g, '-'))); } catch (_) {} }
+  }
+
+  function buildMenu() {
+    menu.insertAdjacentHTML('beforeend', '<span class="spacer"></span>');
+    let lastGroup = null;
+    PALETTES.forEach((p, i) => {
+      if (lastGroup && p.group !== lastGroup) menu.insertAdjacentHTML('beforeend', '<span class="sep"></span>');
+      lastGroup = p.group;
+      const b = document.createElement('button');
+      b.className = 'pal'; b.dataset.i = i; b.title = p.desc || p.sw.join(' ');
+      b.innerHTML = `<span class="sw">${p.sw.map(c => `<i style="background:${c}"></i>`).join('')}</span>` +
+                    `<span class="nm">${p.name}</span>` + (p.group === 'mine' ? '<span class="tag">原创</span>' : '');
+      b.onclick = () => setPalette(i);
+      menu.appendChild(b);
+    });
+    menu.insertAdjacentHTML('beforeend', '<span class="spacer"></span>');
+  }
+
+  // ---------------------------------------------------------------------------
+  // 初始化
+  // ---------------------------------------------------------------------------
+  buildMenu();
+  resize();
+  const hashName = decodeURIComponent(location.hash.slice(1));
+  let initial = PALETTES.findIndex(p => p.name.toLowerCase().replace(/[^a-z]+/g, '-') === hashName);
+  if (qs.get('palette') !== null) initial = parseInt(qs.get('palette'), 10);
+  setPalette(Math.max(0, initial), false);
+  setTimeout(() => document.documentElement.classList.add('ready'), 50);
+  addEventListener('resize', resize);
+
+  const playBtn = document.getElementById('play');
+  const scrub = document.getElementById('scrub');
+  const speedSel = document.getElementById('speed');
+  const bloomChk = document.getElementById('bloom');
+  let playing = true, speed = 1, bloomOn = true, loopTime = 0, last = performance.now(), scrubbing = false;
+
+  // ?p=0.4 冻结在指定进度；?ui=0 隐藏界面；?palette=N 指定配色
+  if (qs.get('p') !== null) { loopTime = clamp(parseFloat(qs.get('p'))) * LOOP; playing = false; playBtn.textContent = '▶'; }
+  if (qs.get('ui') === '0') for (const id of ['ui', 'menu', 'title']) document.getElementById(id).style.display = 'none';
+
+  function togglePlay() { playing = !playing; playBtn.textContent = playing ? '❚❚' : '▶'; }
+  playBtn.onclick = togglePlay;
+  speedSel.onchange = () => speed = parseFloat(speedSel.value);
+  bloomChk.onchange = () => bloomOn = bloomChk.checked;
+  scrub.addEventListener('input', () => { scrubbing = true; loopTime = scrub.value / 1000 * LOOP; });
+  scrub.addEventListener('change', () => scrubbing = false);
+  addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    else if (e.code === 'ArrowRight') setPalette(current + 1);
+    else if (e.code === 'ArrowLeft') setPalette(current - 1);
+  });
+
+  // ?sheet=540：75 帧拼图，供离线逐帧对比
+  if (SHEET) {
+    for (const id of ['ui', 'menu', 'title', 'stage']) document.getElementById(id).style.display = 'none';
+    const big = document.createElement('canvas');
+    big.width = SHEET * 15; big.height = SHEET * 5;
+    big.style.cssText = 'position:fixed;left:0;top:0;width:' + big.width + 'px;height:' + big.height + 'px';
+    document.body.appendChild(big);
+    const g = big.getContext('2d');
+    for (let i = 0; i < 75; i++) {
+      render(i / 30);
+      g.drawImage(canvas, (i % 15) * SHEET, Math.floor(i / 15) * SHEET);
+    }
+    return;
+  }
+
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    if (playing && !scrubbing) loopTime = (loopTime + dt * speed) % LOOP;
+    if (!scrubbing) scrub.value = Math.round(loopTime / LOOP * 1000);
+    try { render(loopTime); } catch (err) { console.error(err); }
+    if (fadeStart >= 0) {
+      const k = (now - fadeStart) / 1000 / FADE;
+      if (k >= 1) fadeStart = -1;
+      else { ctx.globalAlpha = 1 - k * k * (3 - 2 * k); ctx.drawImage(snap, 0, 0); ctx.globalAlpha = 1; }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
