@@ -34,6 +34,27 @@ struct WindowViewport: Codable, Equatable {
     }
 }
 
+/// One transient, top-down sRGB sample per cell of the selected source.
+struct MiniPadPreview: Codable, Equatable {
+    static let longestEdge = 32
+    let columns: Int
+    let rows: Int
+    let sourceAspectRatio: Double
+    let rgb: Data
+
+    var isValid: Bool {
+        (1...Self.longestEdge).contains(columns) && (1...Self.longestEdge).contains(rows) &&
+        sourceAspectRatio.isFinite && sourceAspectRatio > 0 && rgb.count == columns * rows * 3
+    }
+
+    static func gridSize(for size: CGSize) -> (columns: Int, rows: Int)? {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
+        let longest = max(size.width, size.height)
+        return (max(1, Int((size.width / longest * CGFloat(longestEdge)).rounded())),
+                max(1, Int((size.height / longest * CGFloat(longestEdge)).rounded())))
+    }
+}
+
 struct WindowMessage: Codable {
     static let version = 1
     var version = Self.version
@@ -54,6 +75,15 @@ struct WindowMessage: Codable {
     var includeDockOrder: Bool? = nil
     var dockOrder: [String]? = nil
     var miniPadActive: Bool? = nil
+    var wantsMiniPadPreview: Bool? = nil
+    var miniPadPreview: MiniPadPreview? = nil
+
+    func preview(for request: String?, window: String?, media: String?) -> MiniPadPreview? {
+        guard action == "miniPadPreview", let request, request == requestID,
+              let window, window == windowID, let media, media == mediaSession,
+              let miniPadPreview, miniPadPreview.isValid else { return nil }
+        return miniPadPreview
+    }
 
     func enqueueInput(in queue: inout [WindowMessage]) {
         // Only coalesce contiguous, unsent moves for one source and control lease.
@@ -71,7 +101,61 @@ import ScreenCaptureKit
 import AppKit
 import ApplicationServices
 
+extension MiniPadPreview {
+    static func capture(_ target: RemoteWindow) async throws -> MiniPadPreview? {
+        let filter = try await HostWindowCatalog.captureFilter(windowID: target.number, displayID: target.displayID,
+                                                              expectedProcessID: target.processID)
+        try Task.checkCancellation()
+        let size = filter.contentRect.size
+        guard let grid = gridSize(for: size) else { return nil }
+        let config = SCStreamConfiguration()
+        config.width = grid.columns
+        config.height = grid.rows
+        config.colorSpaceName = CGColorSpace.sRGB
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.showsCursor = target.displayID != nil
+        config.ignoreShadowsSingleWindow = true
+        config.ignoreGlobalClipSingleWindow = true
+        config.scalesToFit = true
+        config.shouldBeOpaque = true
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        try Task.checkCancellation()
+        return pack(image, columns: grid.columns, rows: grid.rows, aspectRatio: size.width / size.height)
+    }
+
+    static func pack(_ image: CGImage, columns: Int, rows: Int, aspectRatio: Double) -> MiniPadPreview? {
+        guard (1...longestEdge).contains(columns), (1...longestEdge).contains(rows),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: columns, height: rows, bitsPerComponent: 8,
+                                      bytesPerRow: columns * 4, space: colorSpace,
+                                      bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue),
+              let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+        var rgb = Data(capacity: columns * rows * 3)
+        for cell in 0..<(columns * rows) {
+            rgb.append(pixels.advanced(by: cell * 4), count: 3)
+        }
+        return MiniPadPreview(columns: columns, rows: rows, sourceAspectRatio: aspectRatio, rgb: rgb)
+    }
+}
+
 final class HostWindowCatalog {
+    static func captureFilter(windowID: UInt32, displayID: UInt32?, expectedProcessID: Int32?) async throws -> SCContentFilter {
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+        if let displayID {
+            guard displayID == CGMainDisplayID(), let display = content.displays.first(where: { $0.displayID == displayID }) else {
+                throw LabError.message("选定的主显示器不可用")
+            }
+            return SCContentFilter(display: display, excludingWindows: [])
+        }
+        guard let window = content.windows.first(where: { $0.windowID == windowID &&
+            (expectedProcessID == nil || $0.owningApplication?.processID == expectedProcessID) }) else {
+            throw LabError.message("选定窗口已关闭或不可捕获，请重新选择窗口")
+        }
+        return SCContentFilter(desktopIndependentWindow: window)
+    }
+
     private var entries: [String: RemoteWindow] = [:]
 
     func refresh(includeDesktop: Bool = false, includeAppIcons: Bool = false) async throws -> [RemoteWindow] {

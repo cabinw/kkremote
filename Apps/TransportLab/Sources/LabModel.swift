@@ -106,6 +106,8 @@ final class LabModel: ObservableObject {
     private var catalogRequestID: String?
     private var pendingWindowRequest: String?
     private var pendingWindowTarget: RemoteWindow?
+    private var previewRequestID: String?
+    @Published private(set) var miniPadPreview: MiniPadPreview?
     @Published private(set) var miniPadControlSupported = false
     private var miniPadActive = false
     @Published private(set) var physicalKeyboardSupported = false
@@ -149,6 +151,7 @@ final class LabModel: ObservableObject {
     @Published private(set) var windowStatus = "连接后可查看远端窗口"
     #if os(macOS)
     private let windowCatalog = HostWindowCatalog()
+    private var previewCapture: Task<Void, Never>?
     private var dockCatalogMonitor: Task<Void, Never>?
     private var displayPointer: HostDisplayPointer?
     private var hostControl: HostWindowControl?
@@ -335,6 +338,10 @@ final class LabModel: ObservableObject {
     func setMiniPadActive(_ active: Bool) {
         guard miniPadActive != active else { return }
         miniPadActive = active
+        if !active {
+            previewRequestID = nil
+            miniPadPreview = nil
+        }
         sendMiniPadDesktopMode()
     }
 
@@ -441,14 +448,17 @@ final class LabModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:work)
     }
 
-    func selectRemoteWindow(_ window: RemoteWindow?) {
+    func selectRemoteWindow(_ window: RemoteWindow?, wantsMiniPadPreview: Bool = false) {
         guard running, mode != "host", windowSupported, !windowBusy, !catalogLoading else { return }
         windowBusy = true; windowError = nil
         windowStatus = window == nil ? "正在停止观看…" : "正在切换窗口…"
         let request = UUID().uuidString
         pendingWindowRequest = request
+        previewRequestID = wantsMiniPadPreview && miniPadActive && window != nil ? request : nil
+        miniPadPreview = nil
         pendingWindowViewport = window != nil && window?.displayID == nil && windowLayoutSupported ? desiredWindowViewport : nil
-        sendWindow(WindowMessage(action: window == nil ? "unsubscribe" : "select", requestID: request, windowID: window?.id, viewport:pendingWindowViewport))
+        sendWindow(WindowMessage(action: window == nil ? "unsubscribe" : "select", requestID: request, windowID: window?.id,
+                                 viewport: pendingWindowViewport, wantsMiniPadPreview: previewRequestID != nil ? true : nil))
         armWindowTimeout(request)
     }
 
@@ -465,6 +475,10 @@ final class LabModel: ObservableObject {
     }
 
     private func stopMedia(completion: @escaping () -> Void) {
+        #if os(macOS)
+        previewCapture?.cancel(); previewCapture = nil
+        #endif
+        miniPadPreview = nil
         resetControl()
         engineGeneration = UUID(); expectedMediaSession = nil
         track = nil; sample = LabSample(); lastSampleAt = nil
@@ -490,6 +504,12 @@ final class LabModel: ObservableObject {
             if let state=command.controlState { controlState=state }
             inputAcknowledged += 1;inputQueueCount=queuedInputs.count
             sendNextInput()
+        case "miniPadPreview":
+            guard miniPadActive, !windowBusy,
+                  let preview = command.preview(for: previewRequestID, window: selectedRemoteWindow?.id,
+                                                media: expectedMediaSession) else { return }
+            miniPadPreview = preview
+            previewRequestID = nil
         case "miniPadModeError":
             if command.mediaSession == expectedMediaSession, command.controlLease == controlLease {
                 windowError = command.error
@@ -507,6 +527,7 @@ final class LabModel: ObservableObject {
         case "error":
             guard command.requestID == pendingWindowRequest else { return }
             windowTimeout?.cancel(); pendingWindowRequest = nil; windowBusy = false
+            previewRequestID = nil
             // A rejected switch keeps the old source. Reconcile any fold/viewport change made while it was busy.
             sendMiniPadDesktopMode()
             windowError = command.error ?? "窗口操作失败"
@@ -534,6 +555,7 @@ final class LabModel: ObservableObject {
                 do { try makeEngine(isHost: false) } catch { stop(); self.error = error.localizedDescription }
             } else { windowStatus = "已停止观看，可选择其他窗口" }
         case "unavailable":
+            previewRequestID = nil
             windowTimeout?.cancel(); pendingWindowRequest = nil
             windowBusy = false; selectedRemoteWindow = nil
             windowError = command.error; windowStatus = "窗口不可用，请重新选择"
@@ -628,6 +650,8 @@ final class LabModel: ObservableObject {
             guard !windowBusy, !catalogLoading else {
                 sendWindow(WindowMessage(action: "error", requestID: command.requestID, error: "主机正在处理窗口操作，请稍后重试")); return
             }
+            previewCapture?.cancel(); previewCapture = nil
+            previewRequestID = command.action == "select" && command.wantsMiniPadPreview == true ? command.requestID : nil
             windowBusy = true; pendingWindowRequest = command.requestID
             armWindowTimeout(command.requestID)
             Task { @MainActor [weak self] in
@@ -716,6 +740,18 @@ final class LabModel: ObservableObject {
                 self.sendWindow(WindowMessage(action:"selected",requestID:request,selected:accepted,
                     mediaSession:self.expectedMediaSession,error:warning,controlLease:self.controlLease))
                 self.pendingWindowRequest=nil;self.pendingWindowTarget=nil;self.pendingWindowViewport=nil;self.windowBusy=false
+                #if os(macOS)
+                if self.previewRequestID == request, let accepted, let media = self.expectedMediaSession {
+                    self.previewRequestID = nil
+                    self.previewCapture = Task { @MainActor [weak self] in
+                        guard !Task.isCancelled, let preview = try? await MiniPadPreview.capture(accepted),
+                              !Task.isCancelled, let self, self.generation == token, !self.windowBusy,
+                              self.selectedRemoteWindow?.id == accepted.id, self.expectedMediaSession == media else { return }
+                        self.sendWindow(WindowMessage(action: "miniPadPreview", requestID: request, windowID: accepted.id,
+                                                      mediaSession: media, miniPadPreview: preview))
+                    }
+                }
+                #endif
                 if accepted != nil { self.engine?.startOffer() }
             } catch { self.stop();self.error=error.localizedDescription }
         }
@@ -753,6 +789,7 @@ final class LabModel: ObservableObject {
     func stop() {
         #if os(macOS)
         dockCatalogMonitor?.cancel(); dockCatalogMonitor = nil
+        previewCapture?.cancel(); previewCapture = nil
         if nativeWorkspaceDisplayID != nil {
             if Thread.isMainThread { MainActor.assumeIsolated { _=HostWindowLayout.restoreNativeWindows() } }
             else {Task { @MainActor in await HostWindowLayout.restoreNativeWindows().value }}
@@ -762,6 +799,7 @@ final class LabModel: ObservableObject {
         if running, let diagnosticRunDirectory {
             exportReport(to: diagnosticRunDirectory.appendingPathComponent(mode == "host" ? "host.json" : "viewer.json"))
         }
+        previewRequestID = nil; miniPadPreview = nil
         generation = UUID(); engineGeneration = UUID()
         diagnosticStopTimer?.invalidate(); diagnosticStopTimer = nil
         windowTimeout?.cancel(); windowTimeout = nil; pendingWindowRequest = nil; pendingWindowTarget = nil

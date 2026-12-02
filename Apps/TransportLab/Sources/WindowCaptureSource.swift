@@ -80,21 +80,9 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+                let filter = try await HostWindowCatalog.captureFilter(windowID: self.windowID, displayID: self.displayID,
+                                                                       expectedProcessID: self.expectedProcessID)
                 guard !self.stopped else { return }
-                let filter: SCContentFilter
-                if let id = self.displayID {
-                    guard id == CGMainDisplayID(), let display = content.displays.first(where: { $0.displayID == id }) else {
-                        throw LabError.message("选定的主显示器不可用")
-                    }
-                    filter = SCContentFilter(display: display, excludingWindows: [])
-                } else {
-                    guard let window = content.windows.first(where: { $0.windowID == self.windowID &&
-                        (self.expectedProcessID == nil || $0.owningApplication?.processID == self.expectedProcessID) }) else {
-                        throw LabError.message("选定窗口已关闭或不可捕获，请重新选择窗口")
-                    }
-                    filter = SCContentFilter(desktopIndependentWindow: window)
-                }
                 let config = self.hdr ? SCStreamConfiguration(preset: .captureHDRStreamCanonicalDisplay) : SCStreamConfiguration()
                 config.width = self.preset.width; config.height = self.preset.height
                 if self.nativeWindowPixels || self.displayID != nil,let pixels=MobileWindowSizing.capturePixels(for:filter.contentRect.size,

@@ -49,6 +49,39 @@ enum SignalTransportTests {
         print("PASS: TLS pairing, fragmented framing, message size bound")
     }
 
+    static func testMiniPadPreview() throws {
+        let wide = MiniPadPreview.gridSize(for: CGSize(width: 1920, height: 1080))
+        let tall = MiniPadPreview.gridSize(for: CGSize(width: 576, height: 1024))
+        require(wide?.columns == 32 && wide?.rows == 18 && tall?.columns == 18 && tall?.rows == 32,
+                "tiny grid follows source orientation")
+        require(MiniPadPreview.gridSize(for: .zero) == nil, "no grid for empty source")
+
+        // CGImage stores its first scanline at the top. Verify no flip or channel swap in the wire bytes.
+        let rgba = Data([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255])
+        let provider = CGDataProvider(data: rgba as CFData)!
+        let image = CGImage(width: 2, height: 2, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 8,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        let sample = MiniPadPreview.pack(image, columns: 2, rows: 2, aspectRatio: 1)
+        require(sample?.rgb == Data([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]), "top-down RGB888")
+        let packet = WindowMessage(action: "miniPadPreview", requestID: "pick", windowID: "source", mediaSession: "media",
+                                   miniPadPreview: sample)
+        var received = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(packet))
+        require(received.preview(for: "pick", window: "source", media: "media") == sample, "preview round trip")
+        require(received.preview(for: nil, window: "source", media: "media") == nil &&
+                received.preview(for: "pick", window: "next", media: "media") == nil &&
+                received.preview(for: "pick", window: "source", media: "old") == nil,
+                "ignore unsolicited or stale source and media generations")
+        received.miniPadPreview = MiniPadPreview(columns: Int.max, rows: Int.max, sourceAspectRatio: 1, rgb: Data())
+        require(received.preview(for: "pick", window: "source", media: "media") == nil, "reject oversized grid before multiplication")
+        received.miniPadPreview = MiniPadPreview(columns: 2, rows: 2, sourceAspectRatio: 1, rgb: Data(count: 4))
+        require(received.preview(for: "pick", window: "source", media: "media") == nil, "reject truncated preview")
+        let old = try JSONDecoder().decode(WindowMessage.self, from: Data(#"{"version":1,"action":"select","requestID":"old"}"#.utf8))
+        require(old.wantsMiniPadPreview == nil && old.miniPadPreview == nil, "legacy selects do not request screenshots")
+        print("PASS: opt-in scoped preview, pixel orientation and wire bounds")
+    }
+
     static func testMiniPadControl() throws {
         let offer = SignalMessage(type: "offer", session: "media", miniPadControl: true)
         let decodedOffer = try JSONDecoder().decode(SignalMessage.self, from: JSONEncoder().encode(offer))
@@ -128,7 +161,12 @@ enum SignalTransportTests {
         print("PASS: Mini Pad capability, desktop pixel fitting, drag release and Dock restoration")
     }
 
-    static func main() throws {
+    @MainActor static func main() throws {
+        if CommandLine.arguments.contains("--capture-mini-pad-preview") {
+            try MiniPadPreviewCaptureProbe.run()
+            return
+        }
+        try testMiniPadPreview()
         try testMiniPadControl()
         let oldViewport=try JSONDecoder().decode(WindowViewport.self,from:Data(#"{"width":430,"height":873}"#.utf8))
         require(oldViewport.isValid && oldViewport.displayScale==nil,"legacy viewport remains valid")
