@@ -34,6 +34,16 @@ struct IOSLabView: View {
     private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     @AppStorage("viewerDuoLayout") private var preferDuoLayout = false
     @State private var hasHinge = false
+    @AppStorage("viewerMiniPadLayout") private var preferMiniPad = false
+    @State private var hingeFullyOpen = false
+    private var compactPad: Bool {
+        guard UIDevice.current.userInterfaceIdiom == .pad,
+              let screen = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.screen else { return false }
+        return min(screen.bounds.width, screen.bounds.height) <= 768
+    }
+    private var usesMiniPad: Bool {
+        hingeFullyOpen || compactPad || (preferMiniPad && !hingePartiallyOpen && !hingeClosed)
+    }
     @State private var hingeClosed = false
     @State private var hingePartiallyOpen = false
     private var usesDuoLayout: Bool { hasHinge || preferDuoLayout }
@@ -76,22 +86,28 @@ struct IOSLabView: View {
             if #available(iOS 27.1, *) {
                 DuoHingeObserver { status in
                     if status != nil { hasHinge = true }
+                    hingeFullyOpen = status == .fullyOpen
                     hingeClosed = status == .closed
                     hingePartiallyOpen = status == .partiallyOpen
                 }.allowsHitTesting(false)
             }
         }
-        .sheet(isPresented: Binding(get: { (isPhone || usesDuoLayout) && page == 1 }, set: { if !$0 { page = 0 } })) {
+        .sheet(isPresented: Binding(get: { (isPhone || usesDuoLayout || usesMiniPad) && page == 1 }, set: { if !$0 { page = 0 } })) {
             NavigationStack {
-                settings.navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { page = 0 } } }
+                (usesMiniPad ? AnyView(miniPadSettings) : AnyView(settings)).navigationTitle(usesMiniPad ? "Settings" : "设置").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button(usesMiniPad ? "Done" : "完成") { page = 0 } } }
             }
         }
         .sheet(isPresented: Binding(get: { phoneWindows && !usesDuoLayout }, set: { if !$0 { phoneWindows = false } })) { RemoteWindowsView(model: model) { phoneWindows = false } }
         .sheet(isPresented: $diagnostics) { diagnosticSheet }
         .sheet(isPresented: $licenseVisible) { licenseSheet }
         .sheet(isPresented: $interactionPractice) { MobileInputPracticeView() }
-        .onChange(of: usesDuoLayout, initial: true) { _, enabled in
+        .onChange(of: usesMiniPad, initial: true) { _, enabled in
+            viewport.setMiniPadActive(enabled)
+            model.setMiniPadActive(enabled)
+            phoneText.cancel()
+        }
+        .onChange(of: usesDuoLayout || usesMiniPad, initial: true) { _, enabled in
             model.requestsMainDisplay = enabled
             if model.running { model.refreshRemoteWindows() }
         }
@@ -171,7 +187,10 @@ struct IOSLabView: View {
     #endif
 
     @ViewBuilder private var clientWorkspace: some View {
-        if usesDuoLayout && model.running {
+        if usesMiniPad {
+            MiniPadWorkspace(model: model, viewport: viewport, connect: connectOrStop,
+                             settings: { page = 1 }, video: { streamContent })
+        } else if usesDuoLayout && model.running {
             DuoWorkspace(model: model, viewport: viewport, keyboard: phoneText,
                          showingDock: $phoneWindows, partiallyOpen: hingePartiallyOpen,
                          settings: { page = 1 }, video: { streamContent }, tools: { sessionTools })
@@ -312,13 +331,13 @@ struct IOSLabView: View {
         }.scrollBounceBehavior(.basedOnSize).scrollDisabled(fullscreen)
     }
 
-    private var videoSurround: Color { usesDuoLayout ? .black : edgeAppearance.background }
+    private var videoSurround: Color { (usesDuoLayout || usesMiniPad) ? .black : edgeAppearance.background }
 
     private var streamContent: some View {
         ZStack {
             videoSurround
             if model.windowBusy {
-                VStack(spacing: 10) { ProgressView(); Text("正在切换窗口…") }
+                VStack(spacing: 10) { ProgressView(); Text(usesMiniPad ? "Switching source…" : "正在切换窗口…") }
                     .foregroundStyle(.primary)
             } else if let track = model.track {
                 MobileViewport(session: viewport, source: workspaceSourceSize,
@@ -328,16 +347,16 @@ struct IOSLabView: View {
                     let size = geometry.contentSize
                     let scale = max(size.width/videoSourceSize.width,size.height/videoSourceSize.height)
                     let rendererSize = geometry.pixelExact ? size : CGSize(width:videoSourceSize.width*scale,height:videoSourceSize.height*scale)
-                    ColorManagedVideo(track:track,desktopColors:(isPhone || usesDuoLayout) && desktopColors).id((isPhone || usesDuoLayout) && desktopColors)
+                    ColorManagedVideo(track:track,desktopColors:(isPhone || usesDuoLayout || usesMiniPad) && desktopColors).id((isPhone || usesDuoLayout || usesMiniPad) && desktopColors)
                         .frame(width:rendererSize.width,height:rendererSize.height)
                         .frame(width:size.width,height:size.height,alignment:.topLeading).clipped()
                         // HEVC is opaque: the captured macOS corner surround cannot
                         // reveal the App background until the window silhouette is clipped.
-                        .clipShape(RoundedRectangle(cornerRadius:isPhone && !usesDuoLayout && model.selectedRemoteWindow != nil ? 20*size.width/workspaceSourceSize.width:0,style:.continuous))
+                        .clipShape(RoundedRectangle(cornerRadius:isPhone && !usesDuoLayout && !usesMiniPad && model.selectedRemoteWindow != nil ? 20*size.width/workspaceSourceSize.width:0,style:.continuous))
                 })
                 .allowsHitTesting(hasVideo)
                 .opacity(hasVideo ? 1 : 0)
-                .overlay { if !hasVideo { ProgressView("等待首帧…").padding(12).background(.regularMaterial,in:Capsule()) } }
+                .overlay { if !hasVideo { ProgressView(usesMiniPad ? "Waiting for video…" : "等待首帧…").padding(12).background(.regularMaterial,in:Capsule()) } }
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "display").font(.title)
@@ -355,8 +374,8 @@ struct IOSLabView: View {
         }
         .background {
             GeometryReader { proxy in
-                Color.clear.onAppear { if (isPhone || usesDuoLayout) && !phoneWindows && !phoneText.focused { model.updateWindowViewport(proxy.size,displayScale:Double(displayScale)) } }
-                    .onChange(of:proxy.size) { _,size in if (isPhone || usesDuoLayout) && !phoneWindows && !phoneText.focused { model.updateWindowViewport(size,displayScale:Double(displayScale)) } }
+                Color.clear.onAppear { if (isPhone || usesDuoLayout || usesMiniPad) && !phoneWindows && !phoneText.focused { model.updateWindowViewport(proxy.size,displayScale:Double(displayScale)) } }
+                    .onChange(of:proxy.size) { _,size in if (isPhone || usesDuoLayout || usesMiniPad) && !phoneWindows && !phoneText.focused { model.updateWindowViewport(size,displayScale:Double(displayScale)) } }
             }
         }
     }
@@ -443,6 +462,7 @@ struct IOSLabView: View {
             "width":model.sample.width,"height":model.sample.height,"zoom":viewport.zoom,
             "openAppCount":Set(model.remoteWindows.filter { $0.displayID == nil }.map(\.dockKey)).count,
             "orderedDockAppCount":model.remoteDockOrder.count,
+            "hingeFullyOpen":hingeFullyOpen,"compactPad":compactPad,"miniPadLayout":usesMiniPad,
             "hingePartiallyOpen":hingePartiallyOpen,"hingeClosed":hingeClosed,"dockIconCount":model.remoteAppIcons.count,"duoLayout":usesDuoLayout,"hasHinge":hasHinge,"isDesktop":model.selectedRemoteWindow?.displayID != nil,
             "controllable":model.canControl,"inputAcknowledged":model.inputAcknowledged,
             "keyboardSupported":model.directKeyboardSupported,"keyboardFocusReady":model.controlState?.focus != nil,
@@ -592,6 +612,28 @@ struct IOSLabView: View {
             .accessibilityAddTraits(page == index ? .isSelected : [])
     }
 
+    private var miniPadSettings: some View {
+        Form {
+            Section("Connection") {
+                TextField("Host", text: $preferences.profile.host)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                SecureField("Pairing code", text: $preferences.profile.pairingCode)
+                portField("Signaling port", value: $preferences.profile.port)
+                portField("Media port", value: $preferences.profile.mediaPort)
+                Button(model.running ? "Disconnect" : "Connect") {
+                    page = 0
+                    connectOrStop()
+                }
+                if preferences.saveError != nil {
+                    Text("Check the host, ports and pairing code.").foregroundStyle(.secondary)
+                }
+            }
+            if !hasHinge && !compactPad {
+                Section { Toggle("Mini Pad", isOn: $preferMiniPad) }
+            }
+        }.scrollDismissesKeyboard(.interactively)
+    }
+
     private var settings: some View {
         Form {
             Section {
@@ -609,6 +651,7 @@ struct IOSLabView: View {
             } header: { Text("常用连接 · 自动保存到此设备") }
               footer: { Text(preferences.saveError ?? "修改会保留，下次连接时生效。") }
             Section("工作区") {
+                Toggle("Mini Pad", isOn: $preferMiniPad)
                 Toggle("使用 Duo 触控板布局", isOn: Binding(
                     get: { usesDuoLayout }, set: { preferDuoLayout = $0 }
                 )).disabled(hasHinge)

@@ -16,7 +16,7 @@
     func updateUIView(_ view: UIView, context: Context) {}
   }
 
-  private struct DockIcon: View, Equatable {
+  struct DockIcon: View, Equatable {
     let data: Data?
     let name: String
 
@@ -35,7 +35,7 @@
   }
 
   // The identity of an app survives catalog refreshes and changes of the selected window.
-  private struct DuoDockCatalog {
+  struct DuoDockCatalog {
     let windows: [String: [RemoteWindow]]
     let apps: [RemoteWindow]
 

@@ -42,13 +42,19 @@ final class MobileInteractionSession: ObservableObject {
     enum FoldSource { case window, desktop }
     @Published private(set) var foldSource: FoldSource?
     var fitsFoldPanelWidth: Bool { foldSource == .window }
-    private var locksScaling: Bool { locksWholeWindow || foldSource != nil }
+    @Published private(set) var miniPadActive = false
+    func setMiniPadActive(_ active: Bool) {
+        guard miniPadActive != active else { return }
+        miniPadActive = active
+        fit()
+    }
+    private var locksScaling: Bool { (locksWholeWindow && !miniPadActive) || foldSource != nil }
     func setFoldSource(_ source: FoldSource?) {
         guard source != foldSource else { return }
         foldSource = source
         fit()
     }
-    var fitsKeyboardWidth: Bool { foldSource == nil && locksWholeWindow && keyboardPresented }
+    var fitsKeyboardWidth: Bool { !miniPadActive && foldSource == nil && locksWholeWindow && keyboardPresented }
     func setKeyboardPresented(_ value:Bool) {
         guard keyboardPresented != value else { return };cancel();keyboardPresented=value;zoom=1;offset = .zero;resetToken += 1
     }
@@ -67,7 +73,7 @@ final class MobileInteractionSession: ObservableObject {
         self.encodedPixels = encodedPixels; self.displayScale = displayScale
         // New decoder telemetry must not alter the user's current zoom/pan.
         if !layoutChanged { resetToken += 1; return }
-        if sameWindow && !locksScaling {
+        if sameWindow && !locksScaling && (!miniPadActive || zoom > 1) {
             // A keyboard changes the visible area, not the window. Preserve the
             // point at the center and its display scale instead of jumping to fit.
             let center = CGPoint(x: (previous.viewport.width / 2 - previous.contentRect.minX) / previous.scale,

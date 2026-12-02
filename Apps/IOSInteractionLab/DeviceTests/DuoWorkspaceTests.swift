@@ -233,10 +233,12 @@ final class DuoWorkspaceTests: XCTestCase {
         app.launchArguments = ["--viewer-ui-review"]
         app.launch()
         XCTAssertTrue(app.buttons["phoneConnect"].waitForExistence(timeout: 12))
-        try XCTSkipUnless(state()["duoLayout"] as? Bool == true, "Requires the Duo workspace")
+        let posture = state()
+        try XCTSkipUnless(posture["duoLayout"] as? Bool == true, "Requires the Duo workspace")
+        try XCTSkipIf(posture["miniPadLayout"] as? Bool == true, "The unfolded display is covered by MiniPadWorkspaceTests")
+        try XCTSkipIf(posture["hingePartiallyOpen"] as? Bool == true, "Use the separate folded-keyboard test for this posture")
         app.buttons["phoneConnect"].tap()
         observe("Host catalog unavailable") { $0["supported"] as? Bool == true }
-        try XCTSkipIf(app.buttons["duoKey-a"].exists, "Run the touch-workspace test with the fold closed or flat")
         chooseFixtureFromDock()
         expectPicture(desktop: false)
         tapTrackpad()

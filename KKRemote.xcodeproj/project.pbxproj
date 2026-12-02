@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		48576D9259F83550C5C97882 /* MiniPadKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */; };
+		5B33D26BBB5E60FDF6017F17 /* MiniPadKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */; };
+		6B945585A520CBFB2B5B37B6 /* MiniPadTrackpad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C6C8E5FCE41C369A540479 /* MiniPadTrackpad.swift */; };
+		6F0BE6CB0E00D09C88990836 /* MiniPadWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79620D98B0E0E62B64A13372 /* MiniPadWorkspace.swift */; };
+		836EE69A4159139D920BD6EA /* MiniPadWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79620D98B0E0E62B64A13372 /* MiniPadWorkspace.swift */; };
+		86ED02C039778E6573E229A0 /* MiniPadTrackpad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C6C8E5FCE41C369A540479 /* MiniPadTrackpad.swift */; };
+		C01F52A67AAFEBED841BB52F /* MiniPadDraftSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97A1DD66E59179CB096B192 /* MiniPadDraftSheet.swift */; };
+		C08BEA470B64DF372C7991CD /* MiniPadDraftSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97A1DD66E59179CB096B192 /* MiniPadDraftSheet.swift */; };
 		049354F3809CB89AABDC5175 /* WindowEdgeColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99BFC8CF147E0C4CA37B357E /* WindowEdgeColor.swift */; };
 		0B337A48E8777725F7447CF8 /* ConnectionPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66FCE124D94C1537B8C757FD /* ConnectionPreferences.swift */; };
 		0BB119551A97BC66FAA982A9 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B803EFD91995BFC401600592 /* PrivacyInfo.xcprivacy */; };
@@ -120,6 +128,10 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		79620D98B0E0E62B64A13372 /* MiniPadWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadWorkspace.swift; sourceTree = "<group>"; };
+		92C6C8E5FCE41C369A540479 /* MiniPadTrackpad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadTrackpad.swift; sourceTree = "<group>"; };
+		C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadKeyboard.swift; sourceTree = "<group>"; };
+		D97A1DD66E59179CB096B192 /* MiniPadDraftSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadDraftSheet.swift; sourceTree = "<group>"; };
 		0E611FAAC103A193A4412063 /* DatagramBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatagramBridge.swift; sourceTree = "<group>"; };
 		138E9383CAAA1F9E9CF4FC31 /* FrameTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameTrace.swift; sourceTree = "<group>"; };
 		1C2A62821BC3AED598E9CDDC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -288,6 +300,10 @@
 				5B0F11A057B752F425A08104 /* IPhoneOfflineWorkspace.swift */,
 				2E1B3596F84A0C3D1E579BD5 /* DuoMacKeyboard.swift */,
 				F5C646B6364D4A6BE1DA11E9 /* DuoWorkspace.swift */,
+				D97A1DD66E59179CB096B192 /* MiniPadDraftSheet.swift */,
+				C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */,
+				92C6C8E5FCE41C369A540479 /* MiniPadTrackpad.swift */,
+				79620D98B0E0E62B64A13372 /* MiniPadWorkspace.swift */,
 				30D087D23A0255F49EA2EB67 /* IPhoneWindowWorkspace.swift */,
 				4F68DBB215CA2E661521E21F /* IPhoneXPreview.swift */,
 				6F729F0580D7C03A3282EC02 /* MobileInputPracticeView.swift */,
@@ -431,6 +447,10 @@
 				289ADB7E983124E3C11C9E41 /* IPhoneOfflineWorkspace.swift in Sources */,
 				A14399DF80D6A1B1BB420D11 /* DuoMacKeyboard.swift in Sources */,
 				B325302AC3AF5DD3D5881454 /* DuoWorkspace.swift in Sources */,
+				C01F52A67AAFEBED841BB52F /* MiniPadDraftSheet.swift in Sources */,
+				48576D9259F83550C5C97882 /* MiniPadKeyboard.swift in Sources */,
+				6B945585A520CBFB2B5B37B6 /* MiniPadTrackpad.swift in Sources */,
+				6F0BE6CB0E00D09C88990836 /* MiniPadWorkspace.swift in Sources */,
 				1A172D0ECD53B92EC82E6228 /* IPhoneWindowWorkspace.swift in Sources */,
 				33E6D7F0F4D8F831E38D1530 /* IPhoneXPreview.swift in Sources */,
 				92A01AD0018EA8CCE033A8AA /* InteractionGestureMachine.swift in Sources */,
@@ -487,6 +507,10 @@
 				E5F068C79D3EB3C6F81F23C5 /* IPhoneOfflineWorkspace.swift in Sources */,
 				05ADC43511DCF751305992BC /* DuoMacKeyboard.swift in Sources */,
 				9E8BA7E9F983BA70A9466005 /* DuoWorkspace.swift in Sources */,
+				C08BEA470B64DF372C7991CD /* MiniPadDraftSheet.swift in Sources */,
+				5B33D26BBB5E60FDF6017F17 /* MiniPadKeyboard.swift in Sources */,
+				86ED02C039778E6573E229A0 /* MiniPadTrackpad.swift in Sources */,
+				836EE69A4159139D920BD6EA /* MiniPadWorkspace.swift in Sources */,
 				77BB3EA817A6083420991247 /* IPhoneWindowWorkspace.swift in Sources */,
 				ADAFE808C17D826E33A79A57 /* IPhoneXPreview.swift in Sources */,
 				343B7799436C4783E56EE9D8 /* InteractionGestureMachine.swift in Sources */,
@@ -538,7 +562,6 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = "Config/TransportLabIOS-Info.plist";
 				INFOPLIST_KEY_NSCameraUsageDescription = "WebRTC 组件包含摄像头接口；当前传输实验只使用合成画面，不会启用摄像头。";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "WebRTC 组件包含麦克风接口；当前传输实验没有音频轨道，不会启用麦克风。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -660,7 +683,6 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = "Config/TransportLabIOS-Info.plist";
 				INFOPLIST_KEY_NSCameraUsageDescription = "WebRTC 组件包含摄像头接口；当前传输实验只使用合成画面，不会启用摄像头。";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "WebRTC 组件包含麦克风接口；当前传输实验没有音频轨道，不会启用麦克风。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

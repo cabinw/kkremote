@@ -22,5 +22,9 @@
 	<string>$(KKREMOTE_DEFAULT_HOST)</string>
 	<key>KKRemoteDefaultPairingCode</key>
 	<string>$(KKREMOTE_DEFAULT_PAIRING_CODE)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Use the microphone to dictate an editable draft for your Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Transcribe your dictation so you can review it before sending it to your Mac.</string>
 </dict>
 </plist>

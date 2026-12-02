@@ -1,0 +1,258 @@
+#if os(iOS) && canImport(WebRTC)
+import SwiftUI
+
+/// The controls occupy the same rectangle in both modes, so the video and pointer stay put.
+struct MiniPadWorkspace<Video: View>: View {
+    @ObservedObject var model: LabModel
+    @ObservedObject var viewport: MobileInteractionSession
+    let connect: () -> Void
+    let settings: () -> Void
+    @ViewBuilder let video: () -> Video
+
+    @State private var trackpad = false
+    @State private var cursor: CGPoint?
+    @State private var confirmingDesktop = false
+    @State private var draft: Draft?
+    @State private var measuredKeyboard: [Bool: CGFloat] = [:]
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
+
+    private struct Draft: Identifiable {
+        let id = UUID()
+        let dictation: Bool
+        let lease: String
+        let source: String
+    }
+
+    private var desktop: RemoteWindow? { model.remoteWindows.first { $0.displayID != nil } }
+    private var controllable: Bool { model.canControl && (model.selectedRemoteWindow?.displayID == nil || model.miniPadControlSupported) }
+    private var sourceID: String { model.selectedRemoteWindow?.id ?? "" }
+    private var lease: String { model.controlLease ?? "" }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let portrait = proxy.size.height >= proxy.size.width
+            // The reference inner screen is 669 × 951 pt. The docked keyboard occupies
+            // its bottom 367 pt, including the input accessory and home-indicator area.
+            let reference: CGFloat = portrait ? (UIDevice.current.userInterfaceIdiom == .pad ? 350 : 367) : 242
+            let controls = min(measuredKeyboard[portrait] ?? reference, proxy.size.height * (portrait ? 0.50 : 0.58))
+            let toolbar = controls * (52 / 367)
+            let dock = controls * (73 / 367)
+            VStack(spacing: 0) {
+                picture.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                    .background {
+                        GeometryReader { area in
+                            Color.clear.onChange(of: area.size, initial: true) { _, size in
+                                model.updateWindowViewport(size, displayScale: Double(displayScale))
+                            }
+                        }
+                    }
+                VStack(spacing: 0) {
+                    MiniPadShortcutRow(onKey: key, onText: text, onDictate: { openDraft(true) })
+                        .frame(height: toolbar)
+                    Group {
+                        if trackpad {
+                            MiniPadTrackpad(onMove: move, onClick: click, onScroll: scroll,
+                                            onZoom: zoom, onDrag: drag, onScrollEnd: model.flushInputScroll)
+                                .padding(.horizontal, min(18, proxy.size.width * 0.027))
+                                .id(lease + sourceID)
+                        } else {
+                            MiniPadKeyboard(onKey: key, onText: text,
+                                            onSystemInput: { openDraft(false) }, onDictate: { openDraft(true) })
+                        }
+                    }.frame(height: controls - toolbar - dock)
+                    dockBar(width: proxy.size.width)
+                        .padding(.bottom, min(12, dock / 6)).frame(height: dock)
+                }
+                .frame(height: controls)
+                .foregroundStyle(.black)
+                .background(Color(red: 0.888, green: 0.892, blue: 0.91),
+                            in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22))
+                .environment(\.colorScheme, .light)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                // Only learn a docked system keyboard from this scene. A floating iPad
+                // keyboard or a hardware-keyboard accessory must not shrink both modes.
+                guard draft != nil,
+                      let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                      frame.width >= proxy.size.width - 2, frame.height >= 200,
+                      abs(frame.maxY - proxy.frame(in: .global).maxY) < 3,
+                      frame.height < proxy.size.height * 0.6 else { return }
+                measuredKeyboard[portrait] = frame.height
+            }
+        }
+        .ignoresSafeArea(.container, edges: .all)
+        .ignoresSafeArea(.keyboard)
+        .statusBarHidden()
+        .background(.black)
+        .sheet(item: $draft) { item in
+            MiniPadDraftSheet(dictation: item.dictation) { value in
+                guard controllable, lease == item.lease, sourceID == item.source else { return }
+                text(value)
+            }
+        }
+        .confirmationDialog("Share the Mac desktop?", isPresented: $confirmingDesktop) {
+            Button("Show Desktop") { if let desktop { model.selectRemoteWindow(desktop) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Windows and notifications on the main display will be visible here.")
+        }
+        .onChange(of: sourceID) { _, _ in cursor = nil; draft = nil }
+        .onChange(of: lease) { _, _ in cursor = nil; draft = nil }
+        .onChange(of: model.canControl) { _, enabled in if !enabled { draft = nil } }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { draft = nil } }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if model.track != nil || model.windowBusy {
+            video()
+                .overlay(alignment: .topLeading) {
+                    if trackpad, let cursor, viewport.geometry.isValid {
+                        let p = viewport.geometry.displayPoint(for: cursor)
+                        Image(systemName: "cursorarrow")
+                            .font(.system(size: 19, weight: .bold)).foregroundStyle(.white)
+                            .shadow(color: .black, radius: 1.5)
+                            .position(x: p.x + 6, y: p.y + 8).allowsHitTesting(false)
+                    }
+                }
+        } else {
+            VStack(spacing: 14) {
+                Image(systemName: "desktopcomputer").font(.system(size: 34, weight: .light))
+                    .foregroundStyle(.secondary)
+                if !model.running {
+                    Button("Connect to Mac", action: connect)
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("phoneConnect")
+                    if model.error != nil { Text("Connection failed. Check your Host and try again.").font(.footnote) }
+                } else if model.windowSupported {
+                    if desktop != nil {
+                        Button("Show Desktop") { confirmingDesktop = true }.buttonStyle(.bordered)
+                    } else {
+                        Text(model.catalogLoading ? "Loading sources…" : "Select an app in the Dock").font(.subheadline)
+                    }
+                    if !model.catalogLoading && model.remoteWindows.isEmpty {
+                        Button("Refresh", action: model.refreshRemoteWindows)
+                    }
+                } else {
+                    ProgressView("Connecting…")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(.white).environment(\.colorScheme, .dark)
+        }
+    }
+
+    private func dockBar(width: CGFloat) -> some View {
+        let catalog = DuoDockCatalog(model.remoteWindows, order: model.remoteDockOrder)
+        let count = catalog.apps.count + (desktop == nil ? 0 : 1)
+        return ZStack {
+            if count > 0 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        if desktop != nil {
+                            Button { confirmingDesktop = true } label: {
+                                Image(systemName: "desktopcomputer").font(.system(size: 25))
+                                    .frame(width: 48, height: 44).contentShape(Rectangle())
+                            }.accessibilityLabel("Mac desktop").accessibilityIdentifier("miniPadDesktop")
+                        }
+                        ForEach(catalog.apps, id: \.dockKey) { app in
+                            let windows = catalog.windows[app.dockKey] ?? []
+                            if windows.count > 1 {
+                                Menu {
+                                    ForEach(windows) { window in
+                                        Button(window.title.isEmpty ? window.application : window.title) { model.selectRemoteWindow(window) }
+                                    }
+                                } label: { dockIcon(app) }
+                                .accessibilityLabel(app.application)
+                            } else {
+                                Button { model.selectRemoteWindow(app) } label: { dockIcon(app) }
+                                    .accessibilityLabel(app.application)
+                            }
+                        }
+                    }
+                }
+                .disabled(model.catalogLoading || model.windowBusy).scrollIndicators(.hidden)
+                .frame(width: min(CGFloat(count) * 48, min(8 * 48, max(0, width - 122))))
+            }
+            HStack {
+                Button { trackpad.toggle() } label: {
+                    Image(systemName: trackpad ? "keyboard" : "rectangle.split.2x1")
+                        .font(.system(size: 23, weight: .regular)).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(trackpad ? "Show keyboard" : "Show trackpad")
+                .accessibilityIdentifier("miniPadInputMode")
+                Spacer()
+                Button(action: settings) {
+                    Image(systemName: "gearshape").font(.system(size: 20, weight: .regular))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Settings").accessibilityIdentifier("miniPadSettings")
+            }.foregroundStyle(Color(white: 0.34)).padding(.horizontal, 10)
+        }.buttonStyle(.plain)
+    }
+
+    private func dockIcon(_ app: RemoteWindow) -> some View {
+        DockIcon(data: model.remoteAppIcons[app.dockKey], name: app.application)
+            .equatable().frame(width: 36, height: 36).frame(width: 48, height: 44).contentShape(Rectangle())
+    }
+
+    private func openDraft(_ dictation: Bool) {
+        guard controllable else { return }
+        draft = Draft(dictation: dictation, lease: lease, source: sourceID)
+    }
+
+    private func key(_ key: String, _ modifiers: [String]) {
+        guard model.canControl else { return }
+        if key == " ", modifiers == ["cmd"] { model.sendMiniPadShortcut("spotlight"); return }
+        if key == " ", modifiers == ["ctrl"] { model.sendMiniPadShortcut("inputSource"); return }
+        if model.controlState?.focus == nil { model.sendInput(kind: "focus") }
+        model.sendInput(kind: "key", key: key, modifiers: modifiers)
+    }
+
+    private func text(_ value: String) {
+        guard controllable, !value.isEmpty else { return }
+        if model.controlState?.focus == nil { model.sendInput(kind: "focus") }
+        model.sendInput(kind: "insertText", text: value)
+    }
+
+    private var pointer: CGPoint {
+        cursor ?? CGPoint(x: viewport.source.width / 2, y: viewport.source.height / 2)
+    }
+
+    private func move(_ delta: CGPoint) {
+        let g = viewport.geometry
+        guard model.canControl, g.isValid else { return }
+        let next = CGPoint(x: min(max(0, pointer.x + delta.x / g.scale), g.source.width - 0.01),
+                           y: min(max(0, pointer.y + delta.y / g.scale), g.source.height - 0.01))
+        cursor = next
+        if viewport.zoom > 1 { viewport.reveal(CGRect(origin: next, size: CGSize(width: 1, height: 1))) }
+    }
+
+    private func click() {
+        guard model.canControl, viewport.geometry.isValid else { return }
+        cursor = pointer
+        model.sendInput(kind: "click", x: pointer.x, y: pointer.y)
+    }
+
+    private func scroll(_ delta: CGPoint) {
+        let g = viewport.geometry
+        guard model.canControl, g.isValid else { return }
+        model.queueInputScroll(point: pointer, delta: CGSize(width: delta.x / g.scale, height: delta.y / g.scale))
+    }
+
+    private func zoom(_ factor: CGFloat) {
+        guard viewport.geometry.isValid else { return }
+        viewport.handle(.zoom(factor, viewport.geometry.displayPoint(for: pointer)))
+    }
+
+    private func drag(_ phase: MiniPadDragPhase, _ delta: CGPoint) {
+        guard model.canControl, viewport.geometry.isValid, model.miniPadControlSupported else { return }
+        let kind: String
+        switch phase {
+        case .began: kind = "dragBegin"
+        case .changed: move(delta); kind = "dragMove"
+        case .ended: kind = "dragEnd"
+        case .cancelled: kind = "dragCancel"
+        }
+        model.sendInput(kind: kind, x: pointer.x, y: pointer.y)
+    }
+}
+#endif

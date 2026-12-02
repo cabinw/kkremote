@@ -32,6 +32,8 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMicrophoneUsageDescription: Use the microphone to dictate an editable draft for your Mac.
+        NSSpeechRecognitionUsageDescription: Transcribe your dictation so you can review it before sending it to your Mac.
         KKRemoteDefaultHost: $(KKREMOTE_DEFAULT_HOST)
         KKRemoteDefaultPairingCode: $(KKREMOTE_DEFAULT_PAIRING_CODE)
     sources:
@@ -45,7 +47,6 @@ targets:
         SUPPORTS_MACCATALYST: NO
         # The binary SDK references capture APIs; the lab never activates them.
         INFOPLIST_KEY_NSCameraUsageDescription: WebRTC 组件包含摄像头接口；当前传输实验只使用合成画面，不会启用摄像头。
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: WebRTC 组件包含麦克风接口；当前传输实验没有音频轨道，不会启用麦克风。
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
