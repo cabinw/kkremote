@@ -77,7 +77,7 @@
     .key.go:active { background: #2466cc; }
     .half { flex: .5 1 0; }
     .w15 { flex-grow: 1.45; } .w2 { flex-grow: 1.9; } .wsp { flex-grow: 5.2; }
-    .key.lit { background: #fff; box-shadow: 0 0 0 .14em #2f7cf6 inset, 0 .1em 0 #898d95; }
+    .key.fn.on { background: #fff; }
 
     .dock { display: flex; align-items: center; gap: .6em; padding: .5em .8em .9em; }
     .dock .apps { flex: 1; display: flex; justify-content: center; gap: .55em; }
@@ -92,23 +92,19 @@
     .okey { flex: 1 1 0; min-width: 0; height: 2.5em; border-radius: .5em; background: #e6e8ec; display: grid; place-items: center; font-size: 1em; color: #222; }
     .okey span { font-size: 1.12em; } .okey svg { width: 1.3em; height: 1.3em; display: block; } .okey.first { background: #cfe1d4; }
 
-    /* new shortcut row */
-    .srow { display: flex; gap: .75em; align-items: stretch; margin-bottom: .75em; height: 3.3em; }
-    .grp { display: flex; gap: .25em; padding: .22em; border-radius: .85em; background: #bfc3cc; flex: var(--n, 1) 1 0; min-width: 0; }
-    .grp .sk, .grp .pair { flex: 1 1 0; } .pair { flex-grow: 2 !important; }
+    /* new shortcut row: same keycaps as the iOS keyboard below, grouped only by spacing */
+    .srow { display: flex; gap: 1.3em; margin-bottom: .75em; }
+    .grp { display: flex; gap: .55em; flex: var(--n, 1) 1 0; min-width: 0; }
     .grp.tail { flex: 0 0 auto; }
-    .sk { min-width: 3.4em; padding: 0 .5em; border-radius: .65em; background: #eceef2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .18em; line-height: 1; color: #15181c; transition: background .1s; }
-    .sk b { font-size: 1.2em; font-weight: 560; font-family: -apple-system, "SF Pro Display", sans-serif; letter-spacing: -.01em; }
-    .sk b.m { font-family: var(--mono); font-size: 1.05em; font-weight: 600; }
-    .sk small { font-size: .74em; color: #626873; font-weight: 500; }
+    .sk { flex: 1 1 0; min-width: 0; height: 3.5em; border-radius: .55em; background: #abb0ba; box-shadow: 0 .1em 0 #898d95; color: #111;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2em; line-height: 1; }
+    .sk.ch { background: #fff; }
+    .tail .sk { min-width: 4.6em; }
+    .sk b { font-size: 1.3em; font-weight: 400; }
+    .sk small { font-size: .78em; font-weight: 400; color: #111; }
     .sk:active, .sk.pressed { background: #fff; }
-    .sk.esc b { color: #c4382d; }
-    .sk.on { background: #1c1f24; color: #fff; } .sk.on small { color: #b9bec7; } .sk.on b { color: #fff; }
-    .sk.page { min-width: 3em; }
-    .pair { display: flex; border-radius: .65em; overflow: hidden; background: #eceef2; }
-    .pair .sk { border-radius: 0; min-width: 2.7em; background: transparent; }
-    .pair .sk + .sk { box-shadow: -1px 0 0 #c9cdd4; }
-    .pair .sk:active, .pair .sk.pressed { background: #fff; }
+    .sk.ch:active { background: #b7bcc6; }
+    .sk.on { background: #fff; }
 
     /* ---------- right panel ---------- */
     .panel h2 { margin: 0 0 4px; font-size: 20px; font-weight: 560; color: #234a3a; }
@@ -170,8 +166,8 @@
       <table id="table">
         <thead><tr><th>分组</th><th>按键与发给 Mac 的内容</th></tr></thead>
         <tbody>
-          <tr><td>控制</td><td><kbd>esc</kbd> 中断 Agent、关掉菜单（红色字，最常按）· <kbd>⇧⇥</kbd> 切换模式 · <kbd>⌃C</kbd> 清空输入，连按两次退出</td></tr>
-          <tr><td>选择</td><td><kbd>↑</kbd><kbd>↓</kbd> 合成一个键，翻历史或在命令、批准菜单里选 · <kbd>⇥</kbd> 补全命令和文件名。确认用底行蓝色回车</td></tr>
+          <tr><td>控制</td><td><kbd>esc</kbd> 中断 Agent、关掉菜单· <kbd>⇧⇥</kbd> 切换模式 · <kbd>⌃C</kbd> 清空输入，连按两次退出</td></tr>
+          <tr><td>选择</td><td><kbd>↑</kbd><kbd>↓</kbd> 翻历史或在命令、批准菜单里选 · <kbd>⇥</kbd> 补全命令和文件名。确认用底行蓝色回车</td></tr>
           <tr><td>输入</td><td><kbd>/</kbd> 命令 · <kbd>@</kbd> 引用文件 · <kbd>⇧↵</kbd> 在提示词里换行，不提交</td></tr>
           <tr><td>⌘ 页</td><td>点 <kbd>⌘</kbd> 换成 Mac 组合键：<kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd> 粘滞修饰键（点一下作用于下一个键）、复制、粘贴、撤销、清屏和聚焦搜索。再点一次回到 Agent 页</td></tr>
         </tbody>
@@ -180,7 +176,7 @@
       <div class="why">
         <b>和原版相比</b>
         <ul>
-          <li>13 个一样大的键改成 4 组、10 个触点，组间留空，一眼能分出控制、选择和输入。</li>
+          <li>按键沿用 iOS 原生键帽：功能键灰色，字符键 <kbd>/</kbd> <kbd>@</kbd> 白色。13 个键改成 4 组、10 个键，只靠组间距区分。</li>
           <li>每个键是「符号 + 中文用途」两行，统一用符号，不再混着写 <code>Tab</code>、<code>Esc</code> 和 <code>^C</code>。</li>
           <li>去掉和底行重复的地球、麦克风；聚焦搜索移到 ⌘ 页。</li>
           <li>补上原来没有的 ⌘、⌥ 和复制粘贴，远程控制 Mac 离不开这些。</li>
@@ -204,7 +200,7 @@ const MODES = ['默认', '自动接受编辑', '计划'];
 /* ---------- keyboard markup ---------- */
 const k = (key, label, cls = '', aria) => `<button class="key ${cls}" data-k="${key}" aria-label="${aria || label}"><span>${label}</span></button>`;
 const sk = (key, glyph, cap, cls = '', mono = false, aria) =>
-  `<button class="sk ${cls}" data-k="${key}" aria-label="${aria || cap}"><b class="${mono ? 'm' : ''}">${glyph}</b><small>${cap}</small></button>`;
+  `<button class="sk ${cls}" data-k="${key}" aria-label="${aria || cap}"><b>${glyph}</b><small>${cap}</small></button>`;
 
 function shortcutRow() {
   if (S.version === 'old') {
@@ -219,22 +215,22 @@ function shortcutRow() {
       '<div class="grp" style="--n:3">' + sk('m-ctrl', '⌃', 'control', on('ctrl'), false) + sk('m-opt', '⌥', 'option', on('opt')) + sk('m-cmd', '⌘', 'command', on('cmd')) + '</div>' +
       '<div class="grp" style="--n:4">' + sk('cmd-c', '⌘C', '复制', '', false) + sk('cmd-v', '⌘V', '粘贴') + sk('cmd-z', '⌘Z', '撤销') + sk('cmd-k', '⌘K', '清屏') + '</div>' +
       '<div class="grp" style="--n:1.2">' + sk('spotlight', '⌘ Space', '聚焦搜索') + '</div>' +
-      '<div class="grp tail">' + sk('page', '⌘', '返回', 'page on', false, '返回 Agent 快捷键') + '</div>' +
+      '<div class="grp tail">' + sk('page', '⌘', '返回', 'on', false, '返回 Agent 快捷键') + '</div>' +
       '</div>';
   }
   return '<div class="srow">' +
-    '<div class="grp" style="--n:3">' + sk('esc', 'esc', '中断', 'esc', true) + sk('stab', '⇧⇥', '模式') + sk('ctrlc', '⌃C', '清空') + '</div>' +
-    '<div class="grp" style="--n:3"><div class="pair">' + sk('up', '↑', '上', '', false, '上') + sk('down', '↓', '下', '', false, '下') + '</div>' + sk('tab', '⇥', '补全') + '</div>' +
-    '<div class="grp" style="--n:3">' + sk('/', '/', '命令', '', true) + sk('@', '@', '文件', '', true) + sk('newline', '⇧↵', '换行') + '</div>' +
-    '<div class="grp tail">' + sk('page', '⌘', '组合键', 'page', false, 'Mac 组合键') + '</div>' +
+    '<div class="grp" style="--n:3">' + sk('esc', 'esc', '中断') + sk('stab', '⇧⇥', '模式') + sk('ctrlc', '⌃C', '清空') + '</div>' +
+    '<div class="grp" style="--n:3">' + sk('up', '↑', '上', '', false, '上') + sk('down', '↓', '下', '', false, '下') + sk('tab', '⇥', '补全') + '</div>' +
+    '<div class="grp" style="--n:3">' + sk('/', '/', '命令', 'ch') + sk('@', '@', '文件', 'ch') + sk('newline', '⇧↵', '换行') + '</div>' +
+    '<div class="grp tail">' + sk('page', '⌘', '组合键', '', false, 'Mac 组合键') + '</div>' +
     '</div>';
 }
 function keyboard() {
-  const letters = r => [...r].map(c => k(c, S.shift ? c.toUpperCase() : c, S.mods.size ? 'lit' : '')).join('');
+  const letters = r => [...r].map(c => k(c, S.shift ? c.toUpperCase() : c)).join('');
   return shortcutRow() +
     '<div class="krow">' + letters('qwertyuiop') + '</div>' +
     '<div class="krow"><span class="half"></span>' + letters('asdfghjkl') + '<span class="half"></span></div>' +
-    '<div class="krow">' + k('shift', '⇧', 'fn w15' + (S.shift ? ' lit' : ''), 'shift') + '<span class="half" style="flex-grow:.2"></span>' + letters('zxcvbnm') + '<span class="half" style="flex-grow:.2"></span>' + k('bksp', '⌫', 'fn w15', '删除') + '</div>' +
+    '<div class="krow">' + k('shift', '⇧', 'fn w15' + (S.shift ? ' on' : ''), 'shift') + '<span class="half" style="flex-grow:.2"></span>' + letters('zxcvbnm') + '<span class="half" style="flex-grow:.2"></span>' + k('bksp', '⌫', 'fn w15', '删除') + '</div>' +
     '<div class="krow">' + k('123', '123', 'fn w15') + k('globe', GLOBE, 'fn', 'Mac 输入法') + k(' ', '', 'wsp', '空格') + k('mic', MIC, 'fn', '听写') + k('enter', '↵', 'go w15', '回车') + '</div>' +
     '<div class="dock"><div class="apps">' +
       '<span class="app" style="background:linear-gradient(100deg,#3b8df6 50%,#9fd0ff 50%)"><span>☺</span></span>' +
