@@ -519,6 +519,8 @@ window.addEventListener('error', e => {
   // A thumbnail can finish forming before the first video frame is decoded.
   // Hold those dots until we have a sharp image for the expanding apertures.
   let nativeRAF = 0, nativeFinished = false, reducedMotion = false, refinement = null;
+  let standby = window.KKRemoteStandby === true;
+  let nativeState = {started: !standby, presented: false};
   function nativeSamples(source) {
     const grid = document.createElement('canvas'); grid.width = COLS; grid.height = ROWS;
     const g = grid.getContext('2d');
@@ -532,7 +534,8 @@ window.addEventListener('error', e => {
     nativeRAF = 0;
     const hold = DA + DH, end = hold + DB + DZ;
     const limit = connectAt + (full ? end : hold);
-    if (reducedMotion) T = Number.isFinite(limit) ? limit : 0.87;
+    if (!nativeState.started) T = 0;
+    else if (reducedMotion) T = Number.isFinite(limit) ? limit : 0.87;
     else T = Math.min(limit, T + Math.max(0, now - last) / 1000);
     last = now;
     if (refinement) {
@@ -543,9 +546,14 @@ window.addEventListener('error', e => {
       if (t >= 1) refinement = null;
     }
     render(T);
+    if (!nativeState.presented && W > 0 && H > 0) {
+      nativeState.presented = true;
+      // Give WebKit a commit of the painted canvas before uncovering it in UIKit.
+      requestAnimationFrame(() => notifyClient('ready'));
+    }
     if (full && T >= limit) {
       if (!nativeFinished) { nativeFinished = true; notifyClient('finished'); }
-    } else if (!reducedMotion && T < limit) {
+    } else if (nativeState.started && !reducedMotion && T < limit) {
       nativeRAF = requestAnimationFrame(paintNative);
     }
   }
@@ -555,6 +563,11 @@ window.addEventListener('error', e => {
   if (embedded) {
     connectAt = Infinity;
     window.kkConnect = Object.freeze({
+      start() {
+        if (nativeState.started) return;
+        nativeState.started = true;
+        scheduleNativePaint();
+      },
       preview({columns, rows, rgb: encoded, aspect}) {
         if (cellRGB) return;
         if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 1 || rows < 1 ||
@@ -588,7 +601,7 @@ window.addEventListener('error', e => {
       },
       setReducedMotion(value) { reducedMotion = Boolean(value); scheduleNativePaint(); }
     });
-    scheduleNativePaint(); notifyClient('ready');
+    scheduleNativePaint();
     return;
   }
   if (qs.get('t') !== null) { T = parseFloat(qs.get('t')); playing = false; }        // ?t=6.5 冻结在某一时刻（截图用）

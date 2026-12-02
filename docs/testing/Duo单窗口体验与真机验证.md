@@ -6,7 +6,7 @@ Duo 工作区上方显示远端画面，下方保留快捷键和独立触控板�
 
 - UIKit 在支持铰链状态的视图上通过 `UIHingeInteraction` 识别 Duo。其他设备也可以在连接设置中打开「使用 Duo 触控板布局」。Dock 按应用分组，只展示有可选窗口的 Mac 应用图标。轻点单窗口应用可立即切换；多窗口应用再按标题选择。Host 按请求随目录发送每个应用的一份小尺寸 PNG，预算受现有信令帧上限约束。旧 Host 未提供图标时使用应用名首字占位。
 - 单窗口使用 ScreenCaptureKit 的独立窗口过滤器。Duo 的触摸布局将画面放在系统安全区域内，再留 6 pt 边距，保留源窗口边缘。触控板使用同一套源坐标换算移动与点击。标题栏、标签和应用内工具栏随该窗口串流。macOS 全局菜单和独立弹出窗口属于其他捕获表面，目前可通过桌面入口访问。
-- 「桌面」需要 Host 启动时显式打开 `--share-main-display`。客户端请求桌面目录项，用户确认后才切换到物理主显示器。窗口和桌面共用已经配对的信令与媒体通道。切换时先清理上一来源的输入队列和授权，随后为新来源建立媒体会话。单窗口仍按窗口选择，整个过程无需启动虚拟显示器或调整 Mac 窗口布局。
+- 「桌面」需要 Host 启动时显式打开 `--share-main-display`。点 Mac 卡片即开始连接动效，客户端拿到桌面目录项后自动打开物理主显示器。已在看窗口时，点「桌面」即可切回。窗口和桌面共用已经配对的信令与媒体通道。切换时先清理上一来源的输入队列和授权，随后为新来源建立媒体会话。单窗口仍按窗口选择，整个过程无需启动虚拟显示器或调整 Mac 窗口布局。
 - 触控板支持单指移动本地指针、轻点点击、双指轻点右击和双指滚动。桌面点击和滚动需要 Host 的辅助功能权限及 `--mobile-window-control`。半展开键盘可向所选窗口发送按键和组合键。看桌面时，先点上屏的输入窗口，再使用下屏键盘。滚动沿用现有发送节奏，Sill 式惯性列为下轮对照。
 
 ### 半展开键盘
@@ -46,7 +46,7 @@ Host 从 macOS Dock 读取应用顺序，与当前窗口目录取交集。同一
    .build/duo-check/DuoClickFixture .build/duo-check/click.count
    ```
 
-3. 使用 `Apps/IOSInteractionLab/device-project.yml` 生成设备测试工程，选择已签名的 Duo，在 Xcode 中单独运行 `DuoWorkspaceTests.testPhysicalWindowAndDesktop`。也可在 Duo 上依次操作「Dock → 测试应用图标 → 轻点触控板 → 桌面 → 显示完整桌面 → 轻点触控板 → 右栏测试应用图标」。新启动的计数器应显示 2。再次启动计数器时在命令末尾追加 `--two-windows`，可验证同一应用的两个窗口只占用一个图标，展开后按标题选择。
+3. 使用 `Apps/IOSInteractionLab/device-project.yml` 生成设备测试工程，选择已签名的 Duo，在 Xcode 中单独运行 `DuoWorkspaceTests.testPhysicalWindowAndDesktop`。也可在 Duo 上依次操作「Dock → 测试应用图标 → 轻点触控板 → 桌面 → 轻点触控板 → 右栏测试应用图标」。新启动的计数器应显示 2。再次启动计数器时在命令末尾追加 `--two-windows`，可验证同一应用的两个窗口只占用一个图标，展开后按标题选择。
 4. 将 Duo 像笔记本一样半开，使折痕横向，重新启动计数器，单独运行 `DuoWorkspaceTests.testFoldKeyboardWindowAndDesktop`。测试用例核对区域位置和输入回执，Mac 端可在计数器旁的 `.keys` 文件核对实际收到的虚拟键码与修饰键。
 5. 单独运行 `testFoldDockFollowsWindowLifetime` 可验证图标随窗口增减。通过 xcodebuild 设置环境变量 `TEST_RUNNER_DUO_TEST_LIVE_DOCK=1`，开始时关闭测试应用。观察到 `FOLD_WATCH_READY` 后启动上述测试应用，出现 `FOLD_WATCH_OPEN` 后关闭它，等待 `FOLD_WATCH_CLOSED`。
 6. 自动化分别核对选中的来源、解码就绪、呈现入队、渲染失败数及输入回执。测试窗口截图、原始报告和设备配置留在本地。几何回归可执行 `bash scripts/test-ios-viewport.sh`，本次通过 2,417 个断言。

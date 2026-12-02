@@ -36,17 +36,27 @@ struct IOSLabView: View {
     @State private var hasHinge = false
     @AppStorage("viewerMiniPadLayout") private var preferMiniPad = false
     @State private var hingeFullyOpen = false
+    @State private var widePhoneSurface = false
+    @State private var didFinishDesktopEntrance = false
     private var compactPad: Bool {
         guard UIDevice.current.userInterfaceIdiom == .pad,
               let screen = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.screen else { return false }
         return min(screen.bounds.width, screen.bounds.height) <= 768
     }
     private var usesMiniPad: Bool {
-        hingeFullyOpen || compactPad || (preferMiniPad && !hingePartiallyOpen && !hingeClosed)
+        hingeFullyOpen || compactPad || ((preferMiniPad || widePhoneSurface) && !hingePartiallyOpen && !hingeClosed)
     }
     @State private var hingeClosed = false
     @State private var hingePartiallyOpen = false
     private var usesDuoLayout: Bool { hasHinge || preferDuoLayout }
+    private var restoringAppWindow: Bool {
+        awaitingResumeCatalog && resumeWindow.map { $0.displayID == nil } == true
+    }
+    private var showsMiniPadWorkspace: Bool {
+        if usesMiniPad { return true }
+        guard usesDuoLayout, !didFinishDesktopEntrance, !restoringAppWindow else { return false }
+        return model.selectedRemoteWindow.map { $0.displayID != nil } ?? true
+    }
     @State private var page = 0
     @State private var fullscreen = false
     @State private var diagnostics = false
@@ -92,17 +102,23 @@ struct IOSLabView: View {
                 }.allowsHitTesting(false)
             }
         }
+        // The Duo inner display can be laid out before UIKit reports its hinge.
+        // Use the short edge so rotating a conventional phone does not change its mode.
+        .onGeometryChange(for: Bool.self) { proxy in
+            min(proxy.size.width, proxy.size.height) >= 600
+        } action: { widePhoneSurface = isPhone && $0 }
         .sheet(isPresented: Binding(get: { (isPhone || usesDuoLayout || usesMiniPad) && page == 1 }, set: { if !$0 { page = 0 } })) {
             NavigationStack {
-                (usesMiniPad ? AnyView(miniPadSettings) : AnyView(settings)).navigationTitle(usesMiniPad ? "Settings" : "设置").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button(usesMiniPad ? "Done" : "完成") { page = 0 } } }
+                (showsMiniPadWorkspace ? AnyView(miniPadSettings) : AnyView(settings)).navigationTitle(showsMiniPadWorkspace ? "Settings" : "设置").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button(showsMiniPadWorkspace ? "Done" : "完成") { page = 0 } } }
             }
         }
-        .sheet(isPresented: Binding(get: { phoneWindows && !usesDuoLayout }, set: { if !$0 { phoneWindows = false } })) { RemoteWindowsView(model: model) { phoneWindows = false } }
+        .sheet(isPresented: Binding(get: { phoneWindows && !usesDuoLayout && !usesMiniPad }, set: { if !$0 { phoneWindows = false } })) { RemoteWindowsView(model: model) { phoneWindows = false } }
         .sheet(isPresented: $diagnostics) { diagnosticSheet }
         .sheet(isPresented: $licenseVisible) { licenseSheet }
         .sheet(isPresented: $interactionPractice) { MobileInputPracticeView() }
         .onChange(of: usesMiniPad, initial: true) { _, enabled in
+            if enabled { phoneWindows = false }
             viewport.setMiniPadActive(enabled)
             model.setMiniPadActive(enabled)
             phoneText.cancel()
@@ -157,7 +173,10 @@ struct IOSLabView: View {
             }
         }
         .onChange(of: preferences.profile) { _, _ in preferences.save() }
-        .onChange(of: model.running) { _, running in UIApplication.shared.isIdleTimerDisabled = running }
+        .onChange(of: model.running) { _, running in
+            UIApplication.shared.isIdleTimerDisabled = running
+            if !running { didFinishDesktopEntrance = false }
+        }
         .onAppear {
             viewport.enableRemoteInput(model.canControl)
             viewport.onEvent=handleRemoteInput
@@ -187,9 +206,10 @@ struct IOSLabView: View {
     #endif
 
     @ViewBuilder private var clientWorkspace: some View {
-        if usesMiniPad {
-            MiniPadWorkspace(model: model, viewport: viewport, hostName: currentHost, connect: connectOrStop,
-                             settings: { page = 1 }, video: { streamContent })
+        if showsMiniPadWorkspace {
+            MiniPadWorkspace(model: model, viewport: viewport, hostName: currentHost,
+                             deferToWindowRestore: restoringAppWindow, connect: connectOrStop, settings: { page = 1 },
+                             onDesktopRevealed: { didFinishDesktopEntrance = true }, video: { streamContent })
         } else if usesDuoLayout && model.running {
             DuoWorkspace(model: model, viewport: viewport, keyboard: phoneText,
                          showingDock: $phoneWindows, partiallyOpen: hingePartiallyOpen,
@@ -446,11 +466,17 @@ struct IOSLabView: View {
     private func restoreViewing(from windows:[RemoteWindow]) {
         guard model.windowSupported,!model.catalogLoading,!model.windowBusy else { return }
         awaitingResumeCatalog = false
-        if let old = resumeWindow,(old.displayID == nil || usesDuoLayout || usesMiniPad),let fresh = windows.first(where: {
-            $0.number == old.number && $0.processID == old.processID && $0.title == old.title
-        }) { model.selectRemoteWindow(fresh) }
-        else { phoneWindows = !usesMiniPad }
+        let previous = resumeWindow
         resumeWindow = nil
+        if let old = previous, old.displayID == nil, let fresh = windows.first(where: {
+            $0.number == old.number && $0.processID == old.processID && $0.title == old.title
+        }) {
+            didFinishDesktopEntrance = true
+            model.selectRemoteWindow(fresh)
+        } else {
+            // Mini Pad and Duo pick the desktop in the same entrance as a new connection.
+            phoneWindows = !usesMiniPad && !usesDuoLayout
+        }
     }
     private var viewerMetadata:String {
         let g = viewport.geometry
@@ -631,6 +657,9 @@ struct IOSLabView: View {
             }
             if !hasHinge && !compactPad {
                 Section { Toggle("Mini Pad", isOn: $preferMiniPad) }
+            }
+            Section {
+                LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")
             }
         }.scrollDismissesKeyboard(.interactively)
     }

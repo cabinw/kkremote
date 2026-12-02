@@ -4,8 +4,9 @@ import SwiftUI
 import WebKit
 
 /// Runs the same Canvas renderer as the desktop study over the live video surface.
-/// The workspace mounts a new instance for each connection and owns the actual video.
+/// The start card warms this surface while it is still covered. Each attempt owns its document.
 struct MiniPadConnectionGrid: UIViewRepresentable {
+    let active: Bool
     let preview: MiniPadPreview?
     let firstFrameJPEG: Data?
     let liveReady: Bool
@@ -15,11 +16,11 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> Surface {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let controller = configuration.userContentController
-        let settings = "window.KKRemoteEmbedded = true;"
+        let settings = "window.KKRemoteEmbedded = true; window.KKRemoteStandby = true;"
         controller.addUserScript(WKUserScript(source: settings, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.add(context.coordinator, name: "kkConnect")
         let web = WKWebView(frame: .zero, configuration: configuration)
@@ -29,35 +30,75 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.isScrollEnabled = false
         web.isUserInteractionEnabled = false
-        web.isAccessibilityElement = true
-        web.accessibilityIdentifier = "miniPadConnectionGrid"
-        web.accessibilityLabel = "Connecting to the Mac desktop"
-        context.coordinator.load(web)
-        return web
+        let surface = Surface(web: web)
+        context.coordinator.load(surface)
+        return surface
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        context.coordinator.update(preview: preview, frame: firstFrameJPEG, liveReady: liveReady,
+    func updateUIView(_ surface: Surface, context: Context) {
+        surface.accessibilityElementsHidden = !active
+        surface.isAccessibilityElement = active
+        surface.accessibilityIdentifier = active ? "miniPadConnectionGrid" : nil
+        surface.accessibilityLabel = active ? "Connecting to the Mac desktop" : nil
+        context.coordinator.update(active: active, preview: preview, frame: firstFrameJPEG, liveReady: liveReady,
                                    reduced: reduceMotion, onRevealed: onRevealed)
     }
 
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+    static func dismantleUIView(_ surface: Surface, coordinator: Coordinator) {
+        let webView = surface.web
         coordinator.stop()
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "kkConnect")
         webView.stopLoading()
     }
 
+    final class Surface: UIView {
+        let web: WKWebView
+        let cover = UIView()
+        private let dots = UIImageView(image: UIImage(named: "MiniPadInkStart"))
+
+        init(web: WKWebView) {
+            self.web = web
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            accessibilityElementsHidden = true
+            web.accessibilityElementsHidden = true
+            addSubview(web)
+            cover.backgroundColor = web.backgroundColor
+            cover.isAccessibilityElement = false
+            cover.addSubview(dots)
+            addSubview(cover)
+        }
+
+        required init?(coder: NSCoder) { return nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            web.frame = bounds
+            cover.frame = bounds
+            // The asset is the original renderer's t=0 grid; match its fitRect(.74, .62, -.03).
+            let width = min(bounds.width * 0.74, bounds.height * 0.62 * 1.6)
+            let height = width / 1.6
+            dots.frame = CGRect(x: (bounds.width - width) / 2,
+                                y: (bounds.height - height) / 2 - bounds.height * 0.03,
+                                width: width, height: height)
+        }
+    }
+
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "KKRemote", category: "MiniPadEntrance")
-        private weak var web: WKWebView?
+        private weak var surface: Surface?
+        private var web: WKWebView? { surface?.web }
+        private var active = false
+        private var started = false
         private var preview: MiniPadPreview?
         private var frame: Data?
         private var liveReady = false
         private var reduced = false
         private var onRevealed: (() -> Void)?
         private var pageReady = false
+        private var reloadOnStart = false
         private var sentReduced: Bool?
         private var sentPreview = false
         private var sentFrame = false
@@ -66,8 +107,9 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
         private var revealed = false
         private var watchdog: Task<Void, Never>?
 
-        func load(_ web: WKWebView) {
-            self.web = web
+        func load(_ surface: Surface) {
+            self.surface = surface
+            let web = surface.web
             web.navigationDelegate = self
             guard let url = Bundle.main.url(forResource: "connect-demo", withExtension: "html") else {
                 endRenderer(reason: "missing resource")
@@ -76,20 +118,25 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             web.loadFileURL(url, allowingReadAccessTo: url)
         }
 
-        func update(preview: MiniPadPreview?, frame: Data?, liveReady: Bool, reduced: Bool,
+        func update(active: Bool, preview: MiniPadPreview?, frame: Data?, liveReady: Bool, reduced: Bool,
                     onRevealed: @escaping () -> Void) {
+            self.active = active
             self.preview = preview
             self.frame = frame
             self.liveReady = liveReady
             self.reduced = reduced
             self.onRevealed = onRevealed
+            if active, reloadOnStart, let surface {
+                reloadOnStart = false
+                load(surface)
+            }
             synchronize()
         }
 
         func stop() {
             watchdog?.cancel()
             watchdog = nil
-            web = nil
+            surface = nil
             onRevealed = nil
             preview = nil
             frame = nil
@@ -100,6 +147,7 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             switch message.body as? String {
             case "ready":
                 pageReady = true
+                surface?.cover.isHidden = true
                 log.notice("Canvas ready")
             case "finished":
                 rendererEnded = true
@@ -119,12 +167,19 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
         private func endRenderer(reason: String) {
             guard web != nil, !rendererEnded, !revealed else { return }
             log.error("Canvas fallback: \(reason, privacy: .public)")
+            surface?.cover.isHidden = false
+            if !active && !started {
+                // WebKit may reclaim the preloaded process while the start card is idle.
+                pageReady = false
+                reloadOnStart = true
+                return
+            }
             rendererEnded = true
             synchronize()
         }
 
         private func synchronize() {
-            guard let web, !revealed else { return }
+            guard active, let web, !revealed else { return }
             if !liveReady {
                 watchdog?.cancel()
                 watchdog = nil
@@ -141,6 +196,10 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             }
 
             guard pageReady, !rendererEnded else { return }
+            if !started {
+                started = true
+                call("window.kkConnect.start()", in: web)
+            }
             if sentReduced != reduced {
                 sentReduced = reduced
                 call("window.kkConnect.setReducedMotion(value)", value: reduced, in: web)
@@ -159,8 +218,9 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             }
         }
 
-        private func call(_ script: String, value: Any, in web: WKWebView) {
-            web.callAsyncJavaScript(script + "; return true;", arguments: ["value": value], in: nil, in: .page) { [weak self] result in
+        private func call(_ script: String, value: Any? = nil, in web: WKWebView) {
+            let arguments = value.map { ["value": $0] } ?? [:]
+            web.callAsyncJavaScript(script + "; return true;", arguments: arguments, in: nil, in: .page) { [weak self] result in
                 if case .failure = result { self?.endRenderer(reason: "bridge call failed") }
             }
         }
@@ -173,7 +233,7 @@ struct MiniPadConnectionGrid: UIViewRepresentable {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 revealPending = false
-                guard web != nil, liveReady, !revealed, rendererEnded || reduced else { return }
+                guard web != nil, active, liveReady, !revealed, rendererEnded || reduced else { return }
                 revealed = true
                 watchdog?.cancel()
                 watchdog = nil

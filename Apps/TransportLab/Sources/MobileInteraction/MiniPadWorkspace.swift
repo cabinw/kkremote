@@ -6,8 +6,10 @@ struct MiniPadWorkspace<Video: View>: View {
     @ObservedObject var model: LabModel
     @ObservedObject var viewport: MobileInteractionSession
     let hostName: String
+    var deferToWindowRestore = false
     let connect: () -> Void
     let settings: () -> Void
+    var onDesktopRevealed: () -> Void = {}
     @ViewBuilder let video: () -> Video
 
     private enum Entrance { case inactive, waitingForCatalog, openingDesktop }
@@ -18,7 +20,7 @@ struct MiniPadWorkspace<Video: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var trackpad = false
     @State private var cursor: CGPoint?
-    @State private var confirmingDesktop = false
+    @State private var refreshedDesktopCatalog = false
     @State private var draft: Draft?
     @State private var measuredKeyboard: [Bool: CGFloat] = [:]
     @Environment(\.displayScale) private var displayScale
@@ -32,6 +34,19 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private var desktop: RemoteWindow? { model.remoteWindows.first { $0.displayID != nil } }
+    private var showingSession: Bool { model.running || entrance != .inactive }
+    private var showingEntrance: Bool { entrance != .inactive || (model.running && model.selectedRemoteWindow == nil) }
+
+    private struct DesktopSelectionState: Equatable {
+        let running, supported, loading, switching, restoring: Bool
+        let desktop, source, error: String?
+    }
+    private var selectionState: DesktopSelectionState {
+        DesktopSelectionState(running: model.running, supported: model.windowSupported, loading: model.catalogLoading,
+                              switching: model.windowBusy, restoring: deferToWindowRestore,
+                              desktop: desktop?.id, source: model.selectedRemoteWindow?.id, error: model.windowError)
+    }
+
     private var controllable: Bool { model.canControl && (model.selectedRemoteWindow?.displayID == nil || model.miniPadControlSupported) }
     private var canPan: Bool {
         viewport.zoom > 1 && model.running && !model.windowBusy && model.track != nil
@@ -61,11 +76,11 @@ struct MiniPadWorkspace<Video: View>: View {
                             }
                         }
                     ZStack {
-                        if model.running {
+                        if showingSession {
                             VStack(spacing: 0) {
                                 MiniPadShortcutRow(onKey: key, onText: text, onDictate: { openDraft(true) })
                                     .frame(height: toolbar)
-                                    .disabled(entrance != .inactive)
+                                    .disabled(showingEntrance)
                                 Group {
                                     if trackpad {
                                         MiniPadTrackpad(onMove: move, onClick: click, onScroll: scroll,
@@ -78,7 +93,7 @@ struct MiniPadWorkspace<Video: View>: View {
                                                         onSystemInput: { openDraft(false) }, onDictate: { openDraft(true) })
                                     }
                                 }.frame(height: controls - toolbar - dock)
-                                    .disabled(entrance != .inactive)
+                                    .disabled(showingEntrance)
                                 dockBar(width: proxy.size.width)
                                     .padding(.bottom, min(12, dock / 6)).frame(height: dock)
                             }
@@ -91,12 +106,12 @@ struct MiniPadWorkspace<Video: View>: View {
                         }
                     }
                     .frame(height: controls)
-                    .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.52), value: model.running)
+                    .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.52), value: showingSession)
                 }
-                .accessibilityHidden(!model.running)
-                .allowsHitTesting(model.running)
+                .accessibilityHidden(!showingSession)
+                .allowsHitTesting(showingSession)
 
-                if !model.running {
+                if !showingSession {
                     MiniPadStartView(hostName: hostName,
                                      notice: notice ?? (model.error == nil ? nil : "Couldn’t connect. Check the Mac and try again."),
                                      connect: openDesktop, settings: settings)
@@ -125,25 +140,21 @@ struct MiniPadWorkspace<Video: View>: View {
                 text(value)
             }
         }
-        .confirmationDialog("Share the Mac desktop?", isPresented: $confirmingDesktop) {
-            Button("Show Desktop") { if let desktop { model.selectRemoteWindow(desktop) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Windows and notifications on the main display will be visible here.")
+        .onAppear {
+            if entrance == .inactive, model.running, model.selectedRemoteWindow?.displayID != nil, !liveDesktopReady {
+                // The workspace can be recreated after selection but before the first video frame.
+                beginEntrance()
+                entrance = .openingDesktop
+            }
         }
-        .onChange(of: model.catalogLoading) { _, _ in resolveDesktopRequest() }
-        .onChange(of: desktop?.id) { _, _ in resolveDesktopRequest() }
+        .onChange(of: selectionState, initial: true) { _, _ in resolveDesktopRequest() }
         .onChange(of: model.running) { _, running in
             if !running {
+                entranceID = UUID()
                 entrance = .inactive
                 trackpad = false
                 cursor = nil
                 draft = nil
-            }
-        }
-        .onChange(of: model.windowBusy) { _, busy in
-            if !busy, entrance == .openingDesktop, model.selectedRemoteWindow == nil, model.windowError != nil {
-                entrance = .inactive
             }
         }
         .onChange(of: entrance) { _, next in
@@ -158,10 +169,9 @@ struct MiniPadWorkspace<Video: View>: View {
             entrance = .inactive
             model.stop()
         }
-        .onChange(of: sourceID) { old, new in
+        .onChange(of: sourceID) { _, _ in
             cursor = nil
             draft = nil
-            if !old.isEmpty && old != new { entrance = .inactive }
         }
         .onChange(of: model.track.map(ObjectIdentifier.init)) { old, new in
             if entrance == .openingDesktop, old != nil, old != new {
@@ -174,27 +184,58 @@ struct MiniPadWorkspace<Video: View>: View {
         .onChange(of: scenePhase) { _, phase in if phase == .background { draft = nil } }
     }
 
-    private func openDesktop() {
-        guard !model.running else { return }
+    private func beginEntrance() {
         notice = nil
-        entranceID = UUID()
+        if model.selectedRemoteWindow != nil { entranceID = UUID() }
         firstFrameJPEG = nil
-        connect()
-        if model.running {
-            entrance = .waitingForCatalog
-            resolveDesktopRequest()
-        }
+        refreshedDesktopCatalog = false
+        entrance = .waitingForCatalog
     }
 
-    // Only the explicit tap on the desktop card grants this intent. A session
-    // started from Settings or restored after a fold keeps its own source choice.
+    private func openDesktop() {
+        guard !model.running else { return }
+        beginEntrance()
+        connect()
+        if model.running { resolveDesktopRequest() }
+        else { entrance = .inactive }
+    }
+
     private func resolveDesktopRequest() {
-        guard entrance == .waitingForCatalog, model.running, model.windowSupported,
-              !model.catalogLoading, !model.windowBusy else { return }
-        guard let desktop else {
-            entrance = .inactive
+        guard model.running else { return }
+        if entrance == .inactive {
+            // A settings connection or a workspace mounted mid-handshake has no local tap state.
+            guard model.selectedRemoteWindow == nil else { return }
+            beginEntrance()
+        }
+        guard !deferToWindowRestore, !model.windowBusy else { return }
+        if entrance == .openingDesktop {
+            if model.selectedRemoteWindow?.displayID == nil, model.windowError != nil {
+                entrance = .inactive
+                if model.selectedRemoteWindow == nil {
+                    notice = "Couldn’t open the Mac desktop. Tap to retry."
+                    model.stop()
+                }
+            }
             return
         }
+        if let selected = model.selectedRemoteWindow {
+            // A restored or in-flight source selection has already succeeded.
+            entrance = selected.displayID == nil ? .inactive : .openingDesktop
+            return
+        }
+        guard model.windowSupported, !model.catalogLoading else { return }
+        if let desktop {
+            selectDesktop(desktop)
+        } else if !refreshedDesktopCatalog {
+            // A catalog requested before the layout changed can contain only application windows.
+            refreshedDesktopCatalog = true
+            model.refreshRemoteWindows()
+        }
+        // The Host can still announce its desktop after an otherwise valid empty list.
+        // Later catalog changes and the overall timeout both keep this request bounded.
+    }
+
+    private func selectDesktop(_ desktop: RemoteWindow) {
         entrance = .openingDesktop
         model.selectRemoteWindow(desktop, wantsMiniPadPreview: true)
     }
@@ -235,29 +276,18 @@ struct MiniPadWorkspace<Video: View>: View {
                         }
                         .allowsHitTesting(entrance == .inactive)
                         .accessibilityHidden(entrance != .inactive)
-                } else if entrance == .inactive {
-                    VStack(spacing: 14) {
-                        Image(systemName: "desktopcomputer").font(.system(size: 34, weight: .light))
-                        if model.windowSupported && !model.catalogLoading && !model.windowBusy {
-                            if desktop != nil {
-                                Button("Show Desktop") { confirmingDesktop = true }.buttonStyle(.bordered)
-                            } else {
-                                Text("Choose a window from the Dock").font(.subheadline)
-                            }
-                            if model.remoteWindows.isEmpty { Button("Refresh", action: model.refreshRemoteWindows) }
-                        } else {
-                            ProgressView("Connecting…")
-                        }
-                    }
-                    .foregroundStyle(.white).environment(\.colorScheme, .dark)
                 }
-                if entrance != .inactive {
-                    MiniPadConnectionGrid(preview: model.miniPadPreview, firstFrameJPEG: firstFrameJPEG,
-                                          liveReady: liveDesktopReady) {
-                        if liveDesktopReady { entrance = .inactive }
+            }
+            if showingEntrance || !showingSession {
+                MiniPadConnectionGrid(active: showingEntrance, preview: model.miniPadPreview, firstFrameJPEG: firstFrameJPEG,
+                                      liveReady: liveDesktopReady) {
+                    if liveDesktopReady {
+                        entrance = .inactive
+                        onDesktopRevealed()
                     }
-                    .id(entranceID)
                 }
+                .id(entranceID)
+                .accessibilityHidden(!showingEntrance)
             }
         }
     }
@@ -269,8 +299,12 @@ struct MiniPadWorkspace<Video: View>: View {
             if count > 0 {
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
-                        if desktop != nil {
-                            Button { confirmingDesktop = true } label: {
+                        if let desktop {
+                            Button {
+                                guard sourceID != desktop.id else { return }
+                                beginEntrance()
+                                selectDesktop(desktop)
+                            } label: {
                                 Image(systemName: "desktopcomputer").font(.system(size: 25))
                                     .frame(width: 48, height: 44).contentShape(Rectangle())
                             }.accessibilityLabel("Mac desktop").accessibilityIdentifier("miniPadDesktop")
@@ -291,7 +325,7 @@ struct MiniPadWorkspace<Video: View>: View {
                         }
                     }
                 }
-                .disabled(entrance != .inactive || model.catalogLoading || model.windowBusy).scrollIndicators(.hidden)
+                .disabled(showingEntrance || model.catalogLoading || model.windowBusy).scrollIndicators(.hidden)
                 .frame(width: min(CGFloat(count) * 48, min(8 * 48, max(0, width - 122))))
             }
             HStack {

@@ -130,7 +130,6 @@
     @State private var modifiers = Set<String>()
     @State private var cursor: CGPoint?
     @State private var shortcutHint: String?
-    @State private var choosingDesktop = false
     @State private var foldTrackpad = false
     @State private var expandedApp: String?
     @State private var recentApps: [String] = []
@@ -183,11 +182,6 @@
       .onDisappear {
         keyboard.cancel()
       }
-      .confirmationDialog("共享 Mac 主显示器", isPresented: $choosingDesktop) {
-        Button("显示完整桌面") { if let desktop { model.selectRemoteWindow(desktop) } }
-      } message: {
-        Text("主显示器上的窗口和通知都会出现在 Duo 上。")
-      }
     }
 
     private var touchWorkspace: some View {
@@ -221,7 +215,9 @@
     }
 
     private var desktopButton: some View {
-      Button("桌面", systemImage: "desktopcomputer") { choosingDesktop = true }
+      Button("桌面", systemImage: "desktopcomputer") {
+        if let desktop, model.selectedRemoteWindow?.displayID == nil { model.selectRemoteWindow(desktop) }
+      }
         .disabled(desktop == nil || model.windowBusy || model.catalogLoading)
         .accessibilityIdentifier("duoDesktop")
     }
