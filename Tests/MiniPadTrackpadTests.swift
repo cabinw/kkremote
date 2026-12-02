@@ -30,6 +30,21 @@ struct MiniPadTrackpadTests {
         check(m.end([1], at: 5), [])
     }
 
+    static func brakeTapAndResume() {
+        var m = Machine()
+        check(m.begin([right], at: 1, stoppingMomentum: true), [])
+        check(m.end([right.id], at: 1.08), [])
+        check(m.begin([right], at: 1.1), [])
+        check(m.end([right.id], at: 1.18), [.click])
+        check(m.begin([left], at: 2, stoppingMomentum: true), [])
+        check(m.move(id: left.id, to: CGPoint(x: 44, y: 100), at: 2.1, canPan: true),
+              [.pan(CGPoint(x: 14, y: 0))])
+        precondition(m.isPanning)
+        check(m.begin([right], at: 2.2), [])
+        precondition(!m.isPanning)
+        check(m.end([left.id, right.id], at: 2.3), [])
+    }
+
     static func singleFingerPan() {
         var m = Machine()
         check(m.begin([left], at: 1), [])
@@ -314,6 +329,7 @@ struct MiniPadTrackpadTests {
         layout()
         tapsAndMovement()
         singleFingerPan()
+        brakeTapAndResume()
         panningAvailabilityChanges()
         panHandsOffToScroll()
         zoomHandsOffToPan()

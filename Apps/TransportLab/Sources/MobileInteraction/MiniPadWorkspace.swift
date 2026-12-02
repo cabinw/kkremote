@@ -243,8 +243,8 @@ struct MiniPadWorkspace<Video: View>: View {
         model.queueInputScroll(point: pointer, delta: CGSize(width: delta.x / g.scale, height: delta.y / g.scale))
     }
 
-    private func pan(_ delta: CGPoint) {
-        guard canPan else { return }
+    private func pan(_ delta: CGPoint) -> CGPoint {
+        guard canPan else { return .zero }
         let previous = viewport.geometry
         let pointerOnScreen = previous.displayPoint(for: pointer)
         viewport.handle(.pan(CGSize(width: delta.x, height: delta.y)))
@@ -252,9 +252,13 @@ struct MiniPadWorkspace<Video: View>: View {
         // The picture moves underneath the client-side pointer. The next click
         // still lands where the arrow is visible, even after crossing the desktop.
         let current = viewport.geometry
-        guard model.canControl, current.contentRect.origin != previous.contentRect.origin else { return }
-        let center = CGPoint(x: current.viewport.width / 2, y: current.viewport.height / 2)
-        cursor = current.sourcePoint(at: pointerOnScreen) ?? current.sourcePoint(at: center)
+        let applied = CGPoint(x: current.contentRect.minX - previous.contentRect.minX,
+                              y: current.contentRect.minY - previous.contentRect.minY)
+        if model.canControl, applied != .zero {
+            let center = CGPoint(x: current.viewport.width / 2, y: current.viewport.height / 2)
+            cursor = current.sourcePoint(at: pointerOnScreen) ?? current.sourcePoint(at: center)
+        }
+        return applied
     }
 
     private func zoom(_ factor: CGFloat) {

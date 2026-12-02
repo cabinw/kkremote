@@ -50,6 +50,8 @@ struct MiniPadGestureMachine {
 
     private enum Mode { case pending, held, choosingDriver, pointer, panning, dragging, scrolling, zooming, suppressed }
     private var mode = Mode.pending
+    var isPanning: Bool { mode == .panning }
+    private var allowsTap = true
     private var active: Set<Int> = []
     private var anchor: Contact?
     private var driver: Contact?
@@ -59,13 +61,14 @@ struct MiniPadGestureMachine {
     private let hold: TimeInterval = 0.30
     private let simultaneousInterval: TimeInterval = 0.05
 
-    mutating func begin(_ contacts: [Contact], at time: TimeInterval) -> [Action] {
+    mutating func begin(_ contacts: [Contact], at time: TimeInterval, stoppingMomentum: Bool = false) -> [Action] {
         guard !contacts.isEmpty else { return [] }
         active.formUnion(contacts.map(\.id))
         guard mode != .suppressed, active.count <= 2,
               contacts.allSatisfy({ $0.zone != nil }) else { return suppress() }
 
         if anchor == nil {
+            allowsTap = !stoppingMomentum
             anchor = contacts[0]
             last = contacts[0].position
             downAt = time
@@ -155,7 +158,7 @@ struct MiniPadGestureMachine {
 
     mutating func end(_ ids: Set<Int>, at time: TimeInterval, cancelled: Bool = false) -> [Action] {
         guard !active.isDisjoint(with: ids) else { return [] }
-        let isTap = !cancelled && mode == .pending && driver == nil && anchor?.zone == .primary
+        let isTap = allowsTap && !cancelled && mode == .pending && driver == nil && anchor?.zone == .primary
             && time - downAt < hold
         let result: [Action] = isTap ? [.click] : finish(cancelled: cancelled)
         active.subtract(ids)
@@ -213,14 +216,24 @@ struct MiniPadTrackpad: UIViewRepresentable {
     let onDrag: (MiniPadDragPhase, CGPoint) -> Void
     var onScrollEnd: () -> Void = {}
     var canPan = false
-    var onPan: (CGPoint) -> Void = { _ in }
+    var onPan: (CGPoint) -> CGPoint = { _ in .zero }
 
     func makeUIView(context: Context) -> TouchView { TouchView(actions: self) }
     func updateUIView(_ view: TouchView, context: Context) { view.actions = self }
     static func dismantleUIView(_ view: TouchView, coordinator: ()) { view.cancelTouches() }
 
-    final class TouchView: UIView {
-        var actions: MiniPadTrackpad
+    final class TouchView: UIView, UIGestureRecognizerDelegate {
+        var actions: MiniPadTrackpad {
+            didSet {
+                if oldValue.canPan != actions.canPan {
+                    stopMotion()
+                    if actions.canPan { motion.begin(at: ProcessInfo.processInfo.systemUptime) }
+                }
+            }
+        }
+        private var motion = MiniPadPanMotion()
+        private var displayLink: CADisplayLink?
+        private let outsideTouch = UITapGestureRecognizer()
         private var machine = MiniPadGestureMachine()
         private let auxiliary = CALayer()
         private let primary = CALayer()
@@ -234,7 +247,7 @@ struct MiniPadTrackpad: UIViewRepresentable {
             isAccessibilityElement = true
             accessibilityIdentifier = "miniPadTrackpad"
             accessibilityLabel = "Split trackpad"
-            accessibilityHint = "Use the right pad to move, tap, or hold and drag. Slide on the left pad to pan a magnified view. Hold left and slide right to scroll. Hold right and slide left vertically to zoom."
+            accessibilityHint = "Use the right pad to move, tap, or hold and drag. Slide slowly on the left pad for precision, or flick to travel. Touch the pad to stop. Hold left and slide right to scroll. Hold right and slide left vertically to zoom."
             accessibilityTraits = [.allowsDirectInteraction]
             for panel in [auxiliary, primary] {
                 panel.backgroundColor = UIColor(red: 233 / 255, green: 235 / 255, blue: 238 / 255, alpha: 1).cgColor
@@ -244,6 +257,7 @@ struct MiniPadTrackpad: UIViewRepresentable {
                 panel.cornerCurve = .continuous
                 layer.addSublayer(panel)
             }
+            outsideTouch.delegate = self
             NotificationCenter.default.addObserver(self, selector: #selector(cancelTouches),
                 name: UIApplication.willResignActiveNotification, object: nil)
         }
@@ -265,11 +279,49 @@ struct MiniPadTrackpad: UIViewRepresentable {
         }
 
         override func willMove(toWindow newWindow: UIWindow?) {
-            if newWindow == nil { cancelTouches() }
+            if newWindow !== window {
+                window?.removeGestureRecognizer(outsideTouch)
+                cancelTouches()
+            }
             super.willMove(toWindow: newWindow)
         }
 
-        @objc func cancelTouches() { dispatch(machine.cancelAll()) }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            window?.addGestureRecognizer(outsideTouch)
+        }
+
+        // Stop the picture before a touch on the video, Dock, or shortcut bar is handled.
+        // This observer declines every touch; the original control keeps its normal gesture.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if displayLink != nil, touch.view?.isDescendant(of: self) != true { stopMotion() }
+            return false
+        }
+
+        @objc func cancelTouches() {
+            stopMotion()
+            dispatch(machine.cancelAll())
+        }
+
+        private func stopMotion() {
+            displayLink?.invalidate()
+            displayLink = nil
+            motion.cancel()
+        }
+
+        @objc private func advancePan(_ link: CADisplayLink) {
+            guard window != nil, actions.canPan, !UIAccessibility.isReduceMotionEnabled else {
+                stopMotion()
+                return
+            }
+            let delta = motion.advance(to: link.targetTimestamp)
+            if delta != .zero {
+                let applied = actions.onPan(delta)
+                motion.stop(horizontal: abs(applied.x - delta.x) > 0.001,
+                            vertical: abs(applied.y - delta.y) > 0.001)
+            }
+            if !motion.isCoasting { stopMotion() }
+        }
 
         private func identifier(_ touch: UITouch) -> Int { Int(bitPattern: ObjectIdentifier(touch)) }
 
@@ -279,32 +331,49 @@ struct MiniPadTrackpad: UIViewRepresentable {
                 let position = touch.location(in: self)
                 return MiniPadGestureMachine.Contact(id: identifier(touch), zone: layout.zone(at: position), position: position)
             }
-            dispatch(machine.begin(contacts, at: event?.timestamp ?? ProcessInfo.processInfo.systemUptime))
+            let time = event?.timestamp ?? ProcessInfo.processInfo.systemUptime
+            let stoppingMomentum = displayLink != nil
+            stopMotion()
+            motion.begin(at: time)
+            dispatch(machine.begin(contacts, at: time, stoppingMomentum: stoppingMomentum))
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
             let updates = touches.map {
                 MiniPadGestureMachine.Movement(id: identifier($0), position: $0.location(in: self), time: $0.timestamp)
             }
-            dispatch(machine.move(updates, canPan: actions.canPan))
+            let time = event?.timestamp ?? updates.first?.time ?? ProcessInfo.processInfo.systemUptime
+            dispatch(machine.move(updates, canPan: actions.canPan), at: time)
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             // Account for the release location when no last move event was delivered.
             touchesMoved(touches, with: event)
-            dispatch(machine.end(Set(touches.map(identifier)), at: event?.timestamp ?? ProcessInfo.processInfo.systemUptime))
+            let time = event?.timestamp ?? ProcessInfo.processInfo.systemUptime
+            let wasPanning = machine.isPanning
+            dispatch(machine.end(Set(touches.map(identifier)), at: time))
+            guard !machine.isPanning else { return } // Only the panning finger's lift can start a coast.
+            if wasPanning, actions.canPan, !UIAccessibility.isReduceMotionEnabled, motion.release(at: time) {
+                let link = CADisplayLink(target: self, selector: #selector(advancePan))
+                displayLink = link
+                link.add(to: .main, forMode: .common)
+            } else {
+                // A zoom can leave one finger down, ready to start a fresh pan.
+                motion.begin(at: time)
+            }
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            stopMotion()
             dispatch(machine.end(Set(touches.map(identifier)), at: event?.timestamp ?? ProcessInfo.processInfo.systemUptime,
                                  cancelled: true))
         }
 
-        private func dispatch(_ events: [MiniPadGestureMachine.Action]) {
+        private func dispatch(_ events: [MiniPadGestureMachine.Action], at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
             for event in events {
                 switch event {
                 case let .move(delta): actions.onMove(delta)
-                case let .pan(delta): actions.onPan(delta)
+                case let .pan(delta): _ = actions.onPan(motion.drag(by: delta, at: time))
                 case .click: actions.onClick()
                 case let .scroll(delta): actions.onScroll(delta)
                 case .scrollEnd: actions.onScrollEnd()
