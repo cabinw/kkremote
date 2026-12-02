@@ -129,6 +129,23 @@ final class MiniPadWorkspaceTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    private func expectInputAreaBetweenDockAndShortcuts() {
+        let mode = app.buttons["miniPadInputMode"]
+        let shortcut = app.buttons["miniPadShortcut-Slash"]
+        let keyboard = app.buttons["miniPadKey-q"].frame.union(app.buttons["miniPadKey-Space"].frame)
+        let top = max(mode.frame.maxY, settings.frame.maxY)
+        let bottom = shortcut.frame.minY
+        XCTAssertLessThanOrEqual(top, keyboard.minY + 1)
+        XCTAssertLessThanOrEqual(keyboard.maxY, bottom + 1)
+
+        mode.tap()
+        let trackpad = app.descendants(matching: .any).matching(identifier: "miniPadTrackpad").firstMatch
+        XCTAssertTrue(trackpad.waitForExistence(timeout: 2))
+        XCTAssertLessThanOrEqual(top, trackpad.frame.minY + 1)
+        XCTAssertLessThanOrEqual(trackpad.frame.maxY, bottom + 1)
+        XCTAssertEqual(shortcut.frame.minY, bottom, accuracy: 1)
+    }
+
     func testUnreachableReviewMacReturnsToStart() throws {
         // Use only the reserved .invalid test destination in an isolated simulator build.
         try XCTSkipUnless(card.label.contains("mini-pad-review.invalid"), "Requires the offline simulator profile")
@@ -147,6 +164,11 @@ final class MiniPadWorkspaceTests: XCTestCase {
         pending.name = "Mini Pad keyboard and connection grid"
         pending.lifetime = .keepAlways
         add(pending)
+        expectInputAreaBetweenDockAndShortcuts()
+        let padShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        padShot.name = "Mini Pad connecting with trackpad"
+        padShot.lifetime = .keepAlways
+        add(padShot)
         XCTAssertFalse(card.exists)
         XCTAssertTrue(card.waitForExistence(timeout: 38), "A failed connection should return to the start card")
         XCTAssertFalse(grid.exists)
@@ -169,6 +191,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
         landscapeShot.lifetime = .keepAlways
         add(landscapeShot)
         expectPageAndKeyboardShareBackground(shot)
+        expectInputAreaBetweenDockAndShortcuts()
     }
 
     func testSettingsConnectImmediatelyEntersInk() throws {
@@ -240,20 +263,20 @@ final class MiniPadWorkspaceTests: XCTestCase {
                                "Shortcut \(name): exists=\(control.exists) enabled=\(control.exists && control.isEnabled) frame=\(control.exists ? control.frame : .null) app=\(app.frame)")
             }
             XCTAssertGreaterThanOrEqual(control.frame.minX, previousRight - 1)
-            XCTAssertLessThanOrEqual(control.frame.maxY, key.frame.minY + 1)
+            XCTAssertGreaterThanOrEqual(control.frame.minY, space.frame.maxY - 1)
             previousRight = control.frame.maxX
         }
         let shell = app.frame
         let firstShortcut = shortcuts[0].frame
         let modeFrame = mode.frame
         let settingsFrame = settings.frame
-        XCTAssertGreaterThan(firstShortcut.minY, shell.minY + shell.height * 0.40)
-        XCTAssertLessThan(firstShortcut.minY, shell.minY + shell.height * 0.85)
+        XCTAssertGreaterThan(modeFrame.midY, shell.minY + shell.height * 0.40)
+        XCTAssertLessThan(modeFrame.midY, shell.minY + shell.height * 0.85)
         XCTAssertEqual(key.frame.minX - shell.minX, shell.maxX - rightmostKey.frame.maxX, accuracy: 2)
         XCTAssertEqual(modeFrame.midY, settingsFrame.midY, accuracy: 1)
         XCTAssertLessThan(modeFrame.midX, shell.minX + shell.width * 0.15)
         XCTAssertGreaterThan(settingsFrame.midX, shell.maxX - shell.width * 0.15)
-        XCTAssertLessThanOrEqual(space.frame.maxY, modeFrame.minY + 1)
+        XCTAssertLessThanOrEqual(modeFrame.maxY, key.frame.minY + 1)
 
         mode.tap()
         XCTAssertTrue(trackpad.waitForExistence(timeout: 5))
@@ -263,8 +286,8 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertGreaterThan(trackpad.frame.width, shell.width * 0.88)
         XCTAssertGreaterThan(trackpad.frame.height, shell.height * 0.12)
         XCTAssertEqual(trackpad.frame.midX, shell.midX, accuracy: 1)
-        XCTAssertGreaterThanOrEqual(trackpad.frame.minY, firstShortcut.maxY - 1)
-        XCTAssertLessThanOrEqual(trackpad.frame.maxY, modeFrame.minY + 1)
+        XCTAssertGreaterThanOrEqual(trackpad.frame.minY, modeFrame.maxY - 1)
+        XCTAssertLessThanOrEqual(trackpad.frame.maxY, firstShortcut.minY + 1)
         // UIKit exposes the current symbol's optical bounds. Its center stays in the same Dock slot.
         XCTAssertEqual(mode.frame.midX, modeFrame.midX, accuracy: 1)
         XCTAssertEqual(mode.frame.midY, modeFrame.midY, accuracy: 1)
