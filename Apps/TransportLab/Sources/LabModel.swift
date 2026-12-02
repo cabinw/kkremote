@@ -157,6 +157,27 @@ final class LabModel: ObservableObject {
     private var hostControl: HostWindowControl?
     #endif
     var decodedFrames: Int { engine?.frameCounter.received ?? 0 }
+    #if WATCH_COMPANION
+    var watchTarget: String? {
+        guard running, !windowBusy, selectedRemoteWindow != nil, expectedMediaSession != nil else { return nil }
+        return engineGeneration.uuidString
+    }
+    var watchPixelBuffer: CVPixelBuffer? { engine?.frameCounter.watchPixelBuffer }
+    private var watchReceipts: [String: (String?) -> Void] = [:]
+    func watchInput(kind: String, x: Double? = nil, y: Double? = nil, text: String? = nil,
+                    key: String? = nil, completion: @escaping (String?) -> Void) {
+        let id = UUID().uuidString
+        watchReceipts[id] = completion
+        if !sendInput(kind: kind, x: x, y: y, text: text, key: key, id: id) {
+            watchReceipts.removeValue(forKey: id)?(controlError ?? "窗口暂不可控")
+        }
+    }
+    private func cancelWatchReceipts(_ message: String) {
+        let receipts = watchReceipts
+        watchReceipts.removeAll()
+        for completion in receipts.values { completion(message) }
+    }
+    #endif
     var keepDecodedPreview = false
     #if os(macOS)
     func saveDecodedPreview(to url: URL) throws {
@@ -412,8 +433,14 @@ final class LabModel: ObservableObject {
         queuedInputs.removeAll();controlState=nil
         inputPending.removeAll();inputTimers.values.forEach{$0.cancel()};inputTimers.removeAll()
         inputQueueCount=0;controlError=message
+        #if WATCH_COMPANION
+        cancelWatchReceipts(message)
+        #endif
     }
     private func resetControl() {
+        #if WATCH_COMPANION
+        cancelWatchReceipts("窗口连接已改变，请重新查看")
+        #endif
         releaseAbandonedDrag()
         scrollWork?.cancel();scrollWork=nil;scrollDelta = .zero
         #if os(macOS)
@@ -504,6 +531,9 @@ final class LabModel: ObservableObject {
             if let state=command.controlState { controlState=state }
             inputAcknowledged += 1;inputQueueCount=queuedInputs.count
             sendNextInput()
+            #if WATCH_COMPANION
+            watchReceipts.removeValue(forKey: command.requestID)?(nil)
+            #endif
         case "miniPadPreview":
             guard miniPadActive, !windowBusy,
                   let preview = command.preview(for: previewRequestID, window: selectedRemoteWindow?.id,

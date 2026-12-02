@@ -96,6 +96,12 @@ final class FrameCounter: NSObject, RTCVideoRenderer {
     var decodedFormat: [String: String]? { lock.lock(); defer { lock.unlock() }; return pixelFormat }
     var decodedSamples: [String: Int]? { lock.lock(); defer { lock.unlock() }; return pixelSamples }
     func enablePreview() { lock.lock(); previewEnabled = true; lock.unlock() }
+    #if WATCH_COMPANION
+    var watchPixelBuffer: CVPixelBuffer? {
+        lock.lock(); defer { lock.unlock() }
+        return (previewFrame?.buffer as? RTCCVPixelBuffer)?.pixelBuffer
+    }
+    #endif
     #if os(macOS)
     func savePreview(to url: URL) throws {
         lock.lock(); let frame = previewFrame; lock.unlock()

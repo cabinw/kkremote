@@ -1,0 +1,76 @@
+name: KKRemoteWatchTest
+options:
+  deploymentTarget:
+    iOS: "18.0"
+    watchOS: "11.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    GENERATE_INFOPLIST_FILE: YES
+    CODE_SIGN_STYLE: Automatic
+configFiles:
+  Debug: ../../Config/Shared.xcconfig
+  Release: ../../Config/Shared.xcconfig
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    exactVersion: 157.0.0
+targets:
+  KKRemoteWatchPhone:
+    type: application
+    platform: iOS
+    sources:
+      - Companion
+      - Shared
+      - ../TransportLab/Sources
+      - ../TransportLab/Resources
+      - path: ../../docs/design/connect-animation/connect-demo.html
+        buildPhase: resources
+    settings:
+      base:
+        INFOPLIST_FILE: ../../Config/TransportLabIOS-Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.cabinw.kkremote.watchtest
+        INFOPLIST_KEY_CFBundleDisplayName: KKRemote Watch Test
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 连接所选 Mac 以查看窗口和发送听写。
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WATCH_COMPANION"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - package: WebRTC
+      - target: KKRemoteWatch
+        embed: true
+  KKRemoteWatch:
+    type: application
+    platform: watchOS
+    sources: [Watch, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cabinw.kkremote.watchtest.watchkitapp
+        INFOPLIST_KEY_CFBundleDisplayName: KKRemote
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.cabinw.kkremote.watchtest
+        INFOPLIST_KEY_WKApplication: YES
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+  WatchRelayTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests/RelayTests.swift]
+    dependencies:
+      - target: KKRemoteWatchPhone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cabinw.kkremote.watchtest.tests
+schemes:
+  KKRemoteWatchPhone:
+    build:
+      targets:
+        KKRemoteWatchPhone: all
+    test:
+      targets: [WatchRelayTests]
+  KKRemoteWatch:
+    build:
+      targets:
+        KKRemoteWatch: all

@@ -1,7 +1,9 @@
 import SwiftUI
 import WebRTC
 
+#if !WATCH_COMPANION
 @main
+#endif
 struct LabApp: App {
     @StateObject private var model = LabModel()
     @Environment(\.scenePhase) private var scenePhase
