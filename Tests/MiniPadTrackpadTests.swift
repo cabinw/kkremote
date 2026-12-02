@@ -58,6 +58,124 @@ struct MiniPadTrackpadTests {
         check(m.end([1], at: 2.2), [])
     }
 
+    static func heldLeftRepeatsScroll() {
+        for drift: CGFloat in [2, 11] {
+            var m = Machine()
+            check(m.begin([left], at: 1), [])
+            check(m.move(id: left.id, to: CGPoint(x: 30 + drift, y: 100), at: 1.1), [])
+            for stroke in 0..<3 {
+                let time = 2.0 + Double(stroke)
+                let start = CGPoint(x: 210, y: 120 + 10 * stroke)
+                let finger = Machine.Contact(id: 10 + stroke, zone: .primary, position: start)
+                check(m.begin([finger], at: time), [])
+                check(m.move(id: finger.id, to: CGPoint(x: start.x - 8, y: start.y + 18), at: time + 0.1),
+                      [.scroll(CGPoint(x: -8, y: 18))])
+                check(m.end([finger.id], at: time + 0.2), [.scrollEnd])
+            }
+            check(m.end([left.id], at: 5), [])
+        }
+    }
+
+    static func heldRightRepeatsZoom() {
+        var m = Machine()
+        check(m.begin([right], at: 1), [])
+        check(m.move(id: right.id, to: CGPoint(x: 210, y: 100), at: 1.05), [.move(CGPoint(x: 10, y: 0))])
+        // A stationary first stroke must also leave the anchor ready for the next one.
+        check(m.begin([left], at: 1.1), [])
+        check(m.end([left.id], at: 1.15), [])
+        check(m.move(id: right.id, to: CGPoint(x: 215, y: 114), at: 1.9), [])
+        for stroke in 0..<3 {
+            let time = 2.0 + Double(stroke)
+            let finger = Machine.Contact(id: 10 + stroke, zone: .auxiliary, position: left.position)
+            check(m.begin([finger], at: time), [])
+            let upwards = stroke != 1
+            let position = CGPoint(x: left.position.x, y: left.position.y + (upwards ? -140 : 140))
+            check(m.move(id: finger.id, to: position, at: time + 0.1), [.zoom(upwards ? 2 : 0.5)])
+            check(m.end([finger.id], at: time + 0.2), [])
+        }
+        check(m.end([right.id], at: 5), [])
+
+        // Even a short two-finger chord with no movement must not click on final release.
+        check(m.begin([right], at: 6), [])
+        check(m.begin([left], at: 6.03), [])
+        check(m.end([left.id], at: 6.06), [])
+        check(m.end([right.id], at: 6.09), [])
+    }
+
+    static func simultaneousContacts() {
+        for batch in [[left, right], [right, left]] {
+            var m = Machine()
+            check(m.begin(batch, at: 1), [])
+            check(m.move(id: left.id, to: CGPoint(x: 31, y: 102), at: 1.01), [])
+            check(m.move(id: right.id, to: CGPoint(x: 216, y: 110), at: 1.02), [.scroll(CGPoint(x: 16, y: 10))])
+            check(m.move(id: left.id, to: CGPoint(x: 25, y: 111), at: 1.03), [])
+            check(m.end([right.id], at: 1.04), [.scrollEnd])
+            check(m.begin([right], at: 1.1), [])
+            check(m.move(id: right.id, to: CGPoint(x: 200, y: 112), at: 1.12), [.scroll(CGPoint(x: 0, y: 12))])
+            check(m.end([left.id, right.id], at: 1.2), [.scrollEnd])
+
+            check(m.begin(batch, at: 2), [])
+            check(m.move(id: right.id, to: CGPoint(x: 202, y: 102), at: 2.01), [])
+            check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 2.02), [.zoom(2)])
+            // Lifting the anchor first ends the chord. Its driver must not turn into a pointer.
+            check(m.end([right.id], at: 2.03), [])
+            check(m.move(id: left.id, to: CGPoint(x: 30, y: 100), at: 2.04), [])
+            check(m.end([left.id], at: 2.05), [])
+
+            check(m.begin(batch, at: 3), [])
+            check(m.end([left.id], at: 3.02), [])
+            check(m.end([right.id], at: 3.03), [])
+        }
+    }
+
+    static func bothFingersMoved() {
+        for reverseUpdates in [false, true] {
+            for movingRight in [false, true] {
+                var m = Machine()
+                let first = movingRight ? right : left
+                let second = movingRight ? left : right
+                check(m.begin([first], at: 1), [])
+                check(m.begin([second], at: 1.03), [])
+                let rightY: CGFloat = movingRight ? 140 : 10
+                let leftY: CGFloat = movingRight ? 10 : -140
+                let rightMove = Machine.Movement(id: right.id, position: CGPoint(x: 200, y: 100 + rightY), time: 1.1)
+                let leftMove = Machine.Movement(id: left.id, position: CGPoint(x: 30, y: 100 + leftY), time: 1.1)
+                let updates = reverseUpdates ? [rightMove, leftMove] : [leftMove, rightMove]
+                check(m.move(updates), movingRight ? [.scroll(CGPoint(x: 0, y: 140))] : [.zoom(2)])
+                check(m.end([right.id, left.id], at: 1.2), movingRight ? [.scrollEnd] : [])
+            }
+        }
+    }
+
+    static func changingAnchor() {
+        var m = Machine()
+        check(m.begin([left], at: 1), [])
+        check(m.begin([right], at: 1.4), [])
+        check(m.move(id: right.id, to: CGPoint(x: 200, y: 118), at: 1.5), [.scroll(CGPoint(x: 0, y: 18))])
+        check(m.end([left.id], at: 1.6), [.scrollEnd])
+        // The previous driver stays down and becomes the quiet anchor for zoom.
+        check(m.move(id: right.id, to: CGPoint(x: 202, y: 136), at: 1.8), [])
+        check(m.begin([left], at: 2), [])
+        check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 2.1), [.zoom(2)])
+        check(m.end([right.id], at: 2.2), [])
+        check(m.begin([right], at: 2.4), [])
+        check(m.move(id: right.id, to: CGPoint(x: 205, y: 115), at: 2.5), [.scroll(CGPoint(x: 5, y: 15))])
+        check(m.end([left.id, right.id], at: 2.7), [.scrollEnd])
+    }
+
+    static func interruptedChord() {
+        var m = Machine()
+        check(m.begin([left], at: 1), [])
+        check(m.begin([right], at: 1.1), [])
+        check(m.move(id: right.id, to: CGPoint(x: 200, y: 110), at: 1.2), [.scroll(CGPoint(x: 0, y: 10))])
+        check(m.end([left.id], at: 1.3, cancelled: true), [.scrollEnd])
+        check(m.move(id: right.id, to: CGPoint(x: 240, y: 100), at: 1.4), [])
+        check(m.end([right.id], at: 1.5), [])
+        check(m.cancelAll(), [])
+        check(m.begin([right], at: 2), [])
+        check(m.end([right.id], at: 2.1), [.click])
+    }
+
     static func dragSelection() {
         var m = Machine()
         check(m.begin([right], at: 1), [])
@@ -78,6 +196,9 @@ struct MiniPadTrackpadTests {
             default: released = m.begin([left], at: 2.5)
             }
             check(released, [.drag(.cancelled, .zero)])
+            if teardown == 2 {
+                check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 2.55), [.zoom(2)])
+            }
             check(m.end([1, 2], at: 2.6), [])
             check(m.cancelAll(), [])
         }
@@ -90,9 +211,6 @@ struct MiniPadTrackpadTests {
         check(m.begin([gap], at: 1), [])
         check(m.begin([right], at: 1.1), [])
         check(m.end([1, 4], at: 1.2), [])
-        check(m.begin([left, right], at: 2), [])
-        check(m.move(id: 1, to: CGPoint(x: 250, y: 110), at: 2.1), [])
-        check(m.end([1, 2], at: 2.2), [])
         check(m.begin([right], at: 3), [])
         check(m.begin([extra], at: 3.1), [])
         check(m.end([1, 3], at: 3.2), [])
@@ -125,6 +243,12 @@ struct MiniPadTrackpadTests {
         tapsAndMovement()
         scrolling()
         zooming()
+        heldLeftRepeatsScroll()
+        heldRightRepeatsZoom()
+        simultaneousContacts()
+        bothFingersMoved()
+        changingAnchor()
+        interruptedChord()
         dragSelection()
         ambiguousTouches()
         print("Mini pad panel geometry and gesture tests passed")

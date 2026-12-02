@@ -29,7 +29,7 @@ struct MiniPadPanelLayout {
     }
 }
 
-/// A touch owns its starting panel until it lifts. The first contact in a chord is the anchor.
+/// A touch keeps its starting panel. A resting finger can anchor any number of strokes.
 struct MiniPadGestureMachine {
     struct Contact {
         let id: Int
@@ -42,7 +42,13 @@ struct MiniPadGestureMachine {
         case drag(MiniPadDragPhase, CGPoint)
     }
 
-    private enum Mode { case pending, pointer, dragging, scrolling, zooming, suppressed }
+    struct Movement {
+        let id: Int
+        let position: CGPoint
+        let time: TimeInterval
+    }
+
+    private enum Mode { case pending, held, choosingDriver, pointer, dragging, scrolling, zooming, suppressed }
     private var mode = Mode.pending
     private var active: Set<Int> = []
     private var anchor: Contact?
@@ -51,55 +57,84 @@ struct MiniPadGestureMachine {
     private var downAt: TimeInterval = 0
     private let slop: CGFloat = 5
     private let hold: TimeInterval = 0.30
+    private let simultaneousInterval: TimeInterval = 0.05
 
     mutating func begin(_ contacts: [Contact], at time: TimeInterval) -> [Action] {
         guard !contacts.isEmpty else { return [] }
-        for contact in contacts { active.insert(contact.id) }
-        // Contacts arriving together have no reliable press order. Extra fingers
-        // and touches in the gap must not turn into a click after the others lift.
-        guard contacts.count == 1, active.count <= 2, mode == .pending,
-              let contact = contacts.first, let zone = contact.zone else { return suppress() }
-        if let anchor {
-            guard driver == nil, anchor.zone != zone else { return suppress() }
-            driver = contact
-        } else {
-            anchor = contact
+        active.formUnion(contacts.map(\.id))
+        guard mode != .suppressed, active.count <= 2,
+              contacts.allSatisfy({ $0.zone != nil }) else { return suppress() }
+
+        if anchor == nil {
+            anchor = contacts[0]
+            last = contacts[0].position
             downAt = time
+            guard contacts.count > 1 else { return [] }
         }
-        last = contact.position
-        return []
+        guard let resting = anchor, let next = contacts.last, driver == nil,
+              resting.zone != next.zone else { return suppress() }
+
+        // A second contact can take over from single-finger pointing or dragging.
+        // Release the remote mouse before accepting any zoom input.
+        let releases = finish(cancelled: true)
+        let nearSimultaneous = mode == .pending && time - downAt <= simultaneousInterval
+        if nearSimultaneous {
+            anchor = Contact(id: resting.id, zone: resting.zone, position: last)
+        }
+        driver = next
+        mode = nearSimultaneous ? .choosingDriver : .pending
+        last = next.position
+        return releases
     }
 
     mutating func move(id: Int, to position: CGPoint, at time: TimeInterval) -> [Action] {
-        guard mode != .suppressed, let anchor, active.contains(id) else { return [] }
-        let moving = driver ?? anchor
-        // UIKit may update both touches in the same unordered event. Only the
-        // second contact in a chord drives motion; anchor jitter cannot change it.
-        guard id == moving.id else { return [] }
-        var delta = CGPoint(x: position.x - last.x, y: position.y - last.y)
-        guard delta != .zero else { return [] }
+        move([Movement(id: id, position: position, time: time)])
+    }
 
+    mutating func move(_ movements: [Movement]) -> [Action] {
+        guard mode != .suppressed, mode != .held, let first = anchor else { return [] }
+        if mode == .choosingDriver, let second = driver {
+            // UIKit delivers moved touches as a Set. Compare the whole event before
+            // choosing roles so stationary-finger jitter or Set order cannot win.
+            func intent(_ contact: Contact) -> CGFloat {
+                guard let update = movements.first(where: { $0.id == contact.id }) else { return 0 }
+                let dx = update.position.x - contact.position.x
+                let dy = update.position.y - contact.position.y
+                return contact.zone == .primary ? hypot(dx, dy) : abs(dy)
+            }
+            let a = intent(first), b = intent(second)
+            guard max(a, b) > slop else { return [] }
+            if a > b || (a == b && first.zone == .primary) {
+                anchor = second
+                driver = first
+            }
+            mode = .pending
+        }
+        guard let contact = driver ?? anchor,
+              let update = movements.first(where: { $0.id == contact.id }) else { return [] }
+        let previous = last
+        last = update.position
+        let origin = mode == .pending ? contact.position : previous
+        let delta = CGPoint(x: last.x - origin.x, y: last.y - origin.y)
+        guard delta != .zero else { return [] }
         if mode == .pending {
-            delta = CGPoint(x: position.x - moving.position.x, y: position.y - moving.position.y)
-            if driver != nil, anchor.zone == .primary {
+            if driver != nil && contact.zone == .auxiliary {
                 guard abs(delta.y) > slop else { return [] }
                 mode = .zooming
             } else {
-                guard hypot(delta.x, delta.y) > slop else { return [] }
+                // The auxiliary finger alone never consumes the next stroke, even
+                // when the thumb shifts significantly before the other finger lands.
+                guard contact.zone == .primary, hypot(delta.x, delta.y) > slop else { return [] }
                 if driver != nil {
                     mode = .scrolling
-                } else if anchor.zone == .auxiliary {
-                    return suppress()
-                } else if time - downAt >= hold {
+                } else if update.time - downAt >= hold {
                     mode = .dragging
-                    last = position
                     return [.drag(.began, .zero), .drag(.changed, delta)]
                 } else {
                     mode = .pointer
                 }
             }
         }
-        last = position
         switch mode {
         case .pointer: return [.move(delta)]
         case .dragging: return [.drag(.changed, delta)]
@@ -107,22 +142,27 @@ struct MiniPadGestureMachine {
         case .zooming:
             // Moving up by 140 pt doubles the local view scale.
             return delta.y == 0 ? [] : [.zoom(pow(2, -delta.y / 140))]
-        case .pending, .suppressed: return []
+        case .pending, .held, .choosingDriver, .suppressed: return []
         }
     }
 
     mutating func end(_ ids: Set<Int>, at time: TimeInterval, cancelled: Bool = false) -> [Action] {
         guard !active.isDisjoint(with: ids) else { return [] }
-        let result: [Action]
-        if !cancelled, mode == .pending, driver == nil, anchor?.zone == .primary,
-           time - downAt < hold {
-            result = [.click]
-        } else {
-            result = finish(cancelled: cancelled)
-        }
+        let isTap = !cancelled && mode == .pending && driver == nil && anchor?.zone == .primary
+            && time - downAt < hold
+        let result: [Action] = isTap ? [.click] : finish(cancelled: cancelled)
         active.subtract(ids)
-        mode = active.isEmpty ? .pending : .suppressed
-        if active.isEmpty { anchor = nil; driver = nil }
+        if active.isEmpty {
+            self = Self()
+        } else if cancelled || mode == .suppressed {
+            mode = .suppressed
+        } else {
+            // Keep the remaining finger quiet until the other panel is touched.
+            // Either finger can become the anchor for the next stroke.
+            if let driver, active.contains(driver.id) { anchor = driver }
+            driver = nil
+            mode = .held
+        }
         return result
     }
 
@@ -228,9 +268,10 @@ struct MiniPadTrackpad: UIViewRepresentable {
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            for touch in touches {
-                dispatch(machine.move(id: identifier(touch), to: touch.location(in: self), at: touch.timestamp))
+            let updates = touches.map {
+                MiniPadGestureMachine.Movement(id: identifier($0), position: $0.location(in: self), time: $0.timestamp)
             }
+            dispatch(machine.move(updates))
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
