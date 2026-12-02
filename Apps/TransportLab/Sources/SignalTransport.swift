@@ -21,6 +21,7 @@ struct SignalMessage: Codable {
     var windowShortcuts: Bool? = nil
     var physicalKeyboard: Bool? = nil
     var windowKeyboard: Bool? = nil
+    var miniPadControl: Bool? = nil
     var window: WindowMessage? = nil
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 @main
 enum SignalTransportTests {
@@ -48,7 +49,87 @@ enum SignalTransportTests {
         print("PASS: TLS pairing, fragmented framing, message size bound")
     }
 
+    static func testMiniPadControl() throws {
+        let offer = SignalMessage(type: "offer", session: "media", miniPadControl: true)
+        let decodedOffer = try JSONDecoder().decode(SignalMessage.self, from: JSONEncoder().encode(offer))
+        let legacy = try JSONDecoder().decode(SignalMessage.self, from: Data(#"{"type":"offer","session":"old"}"#.utf8))
+        require(decodedOffer.miniPadControl == true && legacy.miniPadControl == nil, "new control requires opt-in")
+        let viewport = WindowViewport(width: 669, height: 584, displayScale: 2)
+        let mode = WindowMessage(action: "miniPadMode", requestID: "enter", windowID: "desktop", mediaSession: "media",
+                                 viewport: viewport, controlLease: "lease", miniPadActive: true)
+        let decoded = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(mode))
+        require(decoded.miniPadActive == true && decoded.controlLease == "lease" && decoded.viewport == viewport,
+                "desktop mode is scoped to a lease and carries the pixel viewport")
+        let canvas = viewport.desktopCanvas(native: CGSize(width: 2560, height: 1440))
+        require(canvas == CGSize(width: 1338, height: 752), "physical desktop fits remaining client pixels without cropping")
+        require(viewport.desktopCanvas(native: CGSize(width: 640, height: 480)) == CGSize(width: 640, height: 480),
+                "desktop does not upscale native pixels")
+        for kind in ["dragBegin", "dragMove", "dragEnd"] {
+            var input = WindowInput(lease: "lease", sequence: 2, kind: kind, x: 499, y: 10)
+            require(input.valid(width: 500, height: 300), "drag positions use source points")
+            input.x = 500
+            require(!input.valid(width: 500, height: 300), "out of bounds drag is rejected")
+        }
+        require(WindowInput(lease: "lease", sequence: 3, kind: "dragCancel").valid(width: 500, height: 300),
+                "cancellation requires no last location")
+        var shortcut = WindowInput(lease: "lease", sequence: 3, kind: "systemShortcut")
+        for name in ["spotlight", "inputSource"] {
+            shortcut.key = name
+            require(shortcut.valid(width: 500, height: 300), "known Mac shortcuts accepted")
+        }
+        shortcut.key = "q"
+        require(!shortcut.valid(width: 500, height: 300), "system shortcuts are allowlisted")
+
+        var queued: [WindowMessage] = []
+        func queue(_ kind: String, media: String = "first") {
+            let input = WindowInput(lease: "lease", sequence: 1, kind: kind, x: 20, y: 13)
+            WindowMessage(action: "input", requestID: "test", windowID: "desktop", mediaSession: media,
+                          input: input).enqueueInput(in: &queued)
+        }
+        queue("dragBegin")
+        for _ in 0..<500 { queue("dragMove") }
+        queue("dragEnd")
+        queue("dragBegin")
+        queue("dragMove")
+        queue("dragMove", media: "new")
+        queue("dragCancel", media: "new")
+        require(queued.compactMap { $0.input?.kind } == ["dragBegin", "dragMove", "dragEnd", "dragBegin", "dragMove", "dragMove", "dragCancel"],
+                "move bursts stay bounded without replacing releases or crossing a media generation")
+
+        var events: [(CGEventType, CGPoint)] = []
+        let drag = HostPointerDrag { events.append(($0, $1)) }
+        let start = CGPoint(x: 10, y: 15), middle = CGPoint(x: 20, y: 15), end = CGPoint(x: 30, y: 22)
+        try drag.handle("dragBegin", at: start)
+        try drag.handle("dragMove", at: middle)
+        try drag.handle("dragEnd", at: end)
+        drag.cancel()
+        require(events.map { $0.0 } == [.leftMouseDown, .leftMouseDragged, .leftMouseDragged, .leftMouseUp] &&
+                events.last?.1 == end, "drag selects through final position and releases once")
+        do {
+            try drag.handle("dragMove", at: start)
+            require(false, "stale drag must not resume")
+        } catch {}
+        events.removeAll()
+        try drag.handle("dragBegin", at: start)
+        try drag.handle("dragMove", at: middle)
+        drag.cancel()
+        require(events.last?.0 == .leftMouseUp && events.last?.1 == middle, "interrupted drag releases at last accepted point")
+
+        for originallyHidden in [false, true] {
+            var hidden = originallyHidden, writes: [Bool] = []
+            let dock = MiniPadDockVisibility(read: { hidden }, write: { hidden = $0; writes.append($0) })
+            try dock.enter()
+            try dock.enter()
+            require(hidden, "entering desktop mode hides Dock")
+            dock.restore()
+            dock.restore()
+            require(writes == (originallyHidden ? [] : [true, false]), "restore exactly the Dock state owned by this session")
+        }
+        print("PASS: Mini Pad capability, desktop pixel fitting, drag release and Dock restoration")
+    }
+
     static func main() throws {
+        try testMiniPadControl()
         let oldViewport=try JSONDecoder().decode(WindowViewport.self,from:Data(#"{"width":430,"height":873}"#.utf8))
         require(oldViewport.isValid && oldViewport.displayScale==nil,"legacy viewport remains valid")
         struct LegacyViewport:Decodable {let width:Double;let height:Double}

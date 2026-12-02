@@ -36,6 +36,12 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
     private let backgroundColor = CGColor(gray: 0, alpha: 1)
     private let lock = NSLock()
     private var stream: SCStream?
+    // These are capture/encoder canvas sizes. The physical display mode and frame never change.
+    private var desktopViewport: WindowViewport?
+    private var desktopConfig: SCStreamConfiguration?
+    private var nativeDesktopCanvas = CGSize.zero
+    private var appliedDesktopCanvas = CGSize.zero
+    private var updatingDesktopCanvas = false
     private var started = false
     private var stopped = false
     private var accepting = false
@@ -94,7 +100,13 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
                 if self.nativeWindowPixels || self.displayID != nil,let pixels=MobileWindowSizing.capturePixels(for:filter.contentRect.size,
                     pointPixelScale:CGFloat(filter.pointPixelScale),maximumPixels:CGFloat(self.preset.width*self.preset.height)) {
                     config.captureResolution = .best
-                    config.width=Int(pixels.width);config.height=Int(pixels.height)
+                    var canvas = pixels
+                    if self.displayID != nil {
+                        self.nativeDesktopCanvas = pixels
+                        canvas = self.desiredDesktopCanvas
+                        self.appliedDesktopCanvas = canvas
+                    }
+                    config.width=Int(canvas.width);config.height=Int(canvas.height)
                     self.source.adaptOutputFormat(toWidth:Int32(config.width),height:Int32(config.height),fps:Int32(self.preset.fps))
                     print("WINDOW_NATIVE_PIXELS source=\(filter.contentRect.size) scale=\(filter.pointPixelScale) canvas=\(config.width)x\(config.height)")
                 }
@@ -148,9 +160,52 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
                 try await stream.startCapture()
                 // stop() may have run while the asynchronous start was pending.
                 if self.stopped { try? await stream.stopCapture() }
+                else if self.displayID != nil {
+                    self.desktopConfig = config
+                    self.applyDesktopCanvasIfNeeded()
+                }
             } catch {
                 self.setAccepting(false)
                 if !self.stopped { self.onFailure("窗口捕获失败：\(error.localizedDescription)") }
+            }
+        }
+    }
+
+    private var desiredDesktopCanvas: CGSize {
+        desktopViewport?.desktopCanvas(native: nativeDesktopCanvas) ?? nativeDesktopCanvas
+    }
+
+    func updateDesktopViewport(_ viewport: WindowViewport?) {
+        guard displayID != nil else { return }
+        desktopViewport = viewport
+        applyDesktopCanvasIfNeeded()
+    }
+
+    private func applyDesktopCanvasIfNeeded() {
+        guard !stopped, !updatingDesktopCanvas, let stream, let config = desktopConfig,
+              nativeDesktopCanvas.width > 0, appliedDesktopCanvas != desiredDesktopCanvas else { return }
+        updatingDesktopCanvas = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.updatingDesktopCanvas = false }
+            while !self.stopped, self.appliedDesktopCanvas != self.desiredDesktopCanvas {
+                let canvas = self.desiredDesktopCanvas
+                config.width = Int(canvas.width)
+                config.height = Int(canvas.height)
+                do { try await stream.updateConfiguration(config) }
+                catch {
+                    if !self.stopped {
+                        // Preserve the previous usable stream if the system declines this resize.
+                        config.width = Int(self.appliedDesktopCanvas.width)
+                        config.height = Int(self.appliedDesktopCanvas.height)
+                        NSLog("Mini Pad desktop stream resize failed: %@", error.localizedDescription)
+                        if self.desiredDesktopCanvas != canvas { continue }
+                    }
+                    return
+                }
+                guard !self.stopped else { return }
+                self.appliedDesktopCanvas = canvas
+                self.source.adaptOutputFormat(toWidth: Int32(canvas.width), height: Int32(canvas.height), fps: Int32(self.preset.fps))
             }
         }
     }

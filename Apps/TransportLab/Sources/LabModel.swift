@@ -106,6 +106,8 @@ final class LabModel: ObservableObject {
     private var catalogRequestID: String?
     private var pendingWindowRequest: String?
     private var pendingWindowTarget: RemoteWindow?
+    @Published private(set) var miniPadControlSupported = false
+    private var miniPadActive = false
     @Published private(set) var physicalKeyboardSupported = false
     @Published private(set) var windowShortcutsSupported = false
     var sharesMainDisplay = false
@@ -123,7 +125,8 @@ final class LabModel: ObservableObject {
     private var scrollPoint=CGPoint.zero
     private var scrollDelta=CGSize.zero
     private var scrollWork:DispatchWorkItem?
-    private var inputPending: [String:(String,String?,TimeInterval)] = [:]
+    private var inputPending: [String:(lease: String, kind: String)] = [:]
+    private var mayHaveActiveDrag = false
     private var inputTimers: [String:DispatchWorkItem] = [:]
     var canControl: Bool { windowControlSupported && controlLease != nil && !windowBusy && running && sample.framesDecoded > 0 && selectedRemoteWindow != nil }
     var enablesWindowLayout = false
@@ -235,6 +238,7 @@ final class LabModel: ObservableObject {
                 message.windowShortcuts = self.enablesWindowControl
                 message.windowControl = self.enablesWindowControl
                 message.windowKeyboard = self.enablesWindowControl
+                message.miniPadControl = self.enablesWindowControl
             }
             self.signal?.send(message)
         }
@@ -291,6 +295,7 @@ final class LabModel: ObservableObject {
             physicalKeyboardSupported = message.physicalKeyboard == true
             windowShortcutsSupported = message.windowShortcuts == true
             directKeyboardSupported = message.windowKeyboard == true
+            miniPadControlSupported = message.miniPadControl == true
             windowStatus = "可选择远端窗口 · 只读"
             if first { refreshRemoteWindows() }
         }
@@ -327,10 +332,29 @@ final class LabModel: ObservableObject {
         guard delta != .zero else { return }
         sendInput(kind:"scroll",x:scrollPoint.x,y:scrollPoint.y,dx:max(-1000,min(1000,delta.width)),dy:max(-1000,min(1000,delta.height)))
     }
+    func setMiniPadActive(_ active: Bool) {
+        guard miniPadActive != active else { return }
+        miniPadActive = active
+        sendMiniPadDesktopMode()
+    }
+
+    private func sendMiniPadDesktopMode() {
+        guard mode != "host", miniPadControlSupported, let window = selectedRemoteWindow,
+              window.displayID != nil, let media = expectedMediaSession, let lease = controlLease else { return }
+        sendWindow(WindowMessage(action: "miniPadMode", requestID: UUID().uuidString, windowID: window.id,
+                                 mediaSession: media, viewport: miniPadActive ? desiredWindowViewport : nil,
+                                 controlLease: lease, miniPadActive: miniPadActive))
+    }
+
+    @discardableResult func sendMiniPadShortcut(_ shortcut: String) -> Bool {
+        sendInput(kind: "systemShortcut", key: shortcut)
+    }
+
     @discardableResult func sendInput(kind:String,x:Double? = nil,y:Double? = nil,dx:Double? = nil,dy:Double? = nil,text:String? = nil,key:String? = nil,modifiers:[String]? = nil,id:String = UUID().uuidString) -> Bool {
         guard canControl,let lease=controlLease,let window=selectedRemoteWindow,let media=expectedMediaSession else { return false }
+        if WindowInput.miniPadKinds.contains(kind), !miniPadControlSupported { return false }
         if controlError != nil,["insertText","key"].contains(kind) { return false }
-        if ["insertText","key","focus"].contains(kind),!directKeyboardSupported || (window.displayID != nil && (!physicalKeyboardSupported || kind == "insertText")) { controlError="远端尚不支持直接键盘输入";return false }
+        if ["insertText","key","focus"].contains(kind),!directKeyboardSupported || (window.displayID != nil && (!physicalKeyboardSupported || (kind == "insertText" && !miniPadControlSupported))) { controlError="远端尚不支持直接键盘输入";return false }
         guard queuedInputs.count < 128,queuedInputs.reduce(0,{$0+($1.input?.text?.utf16.count ?? 0)})+(text?.utf16.count ?? 0)<=8192 else {
             failInput("输入积压，已暂停键盘，请重新点击窗口");return false
         }
@@ -338,7 +362,7 @@ final class LabModel: ObservableObject {
         let input=WindowInput(lease:lease,sequence:inputSequence,kind:kind,x:x,y:y,dx:dx,dy:dy,text:text,focus:controlState?.focus ?? "pending",key:key,modifiers:modifiers)
         guard input.valid(width:window.widthPoints,height:window.heightPoints) else { failInput("输入内容超出限制，未发送");return false }
         controlError=nil
-        queuedInputs.append(WindowMessage(action:"input",requestID:id,windowID:window.id,mediaSession:media,input:input))
+        WindowMessage(action:"input",requestID:id,windowID:window.id,mediaSession:media,input:input).enqueueInput(in: &queuedInputs)
         inputQueueCount=queuedInputs.count+inputPending.count
         sendNextInput();return true
     }
@@ -351,7 +375,9 @@ final class LabModel: ObservableObject {
         }
         command.input?.focus=controlState?.focus
         let id=command.requestID
-        inputPending[id]=(lease,command.input?.text,ProcessInfo.processInfo.systemUptime)
+        let kind = command.input?.kind ?? ""
+        if kind == "dragBegin" { mayHaveActiveDrag = true }
+        inputPending[id] = (lease, kind)
         inputQueueCount=queuedInputs.count+1
         sendWindow(command)
         let token=generation
@@ -362,15 +388,29 @@ final class LabModel: ObservableObject {
         }
         inputTimers[id]=timeout;DispatchQueue.main.asyncAfter(deadline:.now()+5,execute:timeout)
     }
+    // A timeout or failed input discards queued events, which can include the only mouse-up.
+    // Release the current lease on the reliable stream. The Host idle timeout also covers signal loss.
+    private func releaseAbandonedDrag() {
+        guard mayHaveActiveDrag else { return }
+        mayHaveActiveDrag = false
+        guard mode != "host", let lease = controlLease, let window = selectedRemoteWindow, let media = expectedMediaSession else { return }
+        inputSequence += 1
+        let cancel = WindowInput(lease: lease, sequence: inputSequence, kind: "dragCancel")
+        sendWindow(WindowMessage(action: "input", requestID: UUID().uuidString, windowID: window.id,
+                                 mediaSession: media, input: cancel))
+    }
+
     private func failInput(_ message:String) {
+        releaseAbandonedDrag()
         queuedInputs.removeAll();controlState=nil
         inputPending.removeAll();inputTimers.values.forEach{$0.cancel()};inputTimers.removeAll()
         inputQueueCount=0;controlError=message
     }
     private func resetControl() {
+        releaseAbandonedDrag()
         scrollWork?.cancel();scrollWork=nil;scrollDelta = .zero
         #if os(macOS)
-        displayPointer=nil;hostControl?.invalidate();hostControl=nil
+        displayPointer?.invalidate();displayPointer=nil;hostControl?.invalidate();hostControl=nil
         #endif
         controlLease=nil;controlState=nil;controlError=nil;queuedInputs.removeAll();inputQueueCount=0
         inputPending.removeAll();inputTimers.values.forEach{$0.cancel()};inputTimers.removeAll();inputSequence=0
@@ -380,6 +420,7 @@ final class LabModel: ObservableObject {
         let next=WindowViewport(width:Double(size.width.rounded()),height:Double(size.height.rounded()),displayScale:displayScale)
         guard next.isValid,desiredWindowViewport != next else { return }
         desiredWindowViewport=next
+        if miniPadActive { sendMiniPadDesktopMode() }
         scheduleWindowLayout()
     }
 
@@ -441,13 +482,18 @@ final class LabModel: ObservableObject {
         if mode == "host" { windowSupported = true; receiveHostWindow(command); return }
         switch command.action {
         case "inputResult":
-            guard let pending=inputPending.removeValue(forKey:command.requestID),pending.0 == controlLease else { return }
+            guard let pending=inputPending.removeValue(forKey:command.requestID),pending.lease == controlLease else { return }
             inputTimers.removeValue(forKey:command.requestID)?.cancel()
             if let error=command.error { failInput(error);return }
+            if pending.kind == "dragEnd" || pending.kind == "dragCancel" { mayHaveActiveDrag = false }
             controlError=nil
             if let state=command.controlState { controlState=state }
             inputAcknowledged += 1;inputQueueCount=queuedInputs.count
             sendNextInput()
+        case "miniPadModeError":
+            if command.mediaSession == expectedMediaSession, command.controlLease == controlLease {
+                windowError = command.error
+            }
         case "catalogChanged":
             if requestsMainDisplay { refreshRemoteWindows() }
         case "catalog":
@@ -461,6 +507,8 @@ final class LabModel: ObservableObject {
         case "error":
             guard command.requestID == pendingWindowRequest else { return }
             windowTimeout?.cancel(); pendingWindowRequest = nil; windowBusy = false
+            // A rejected switch keeps the old source. Reconcile any fold/viewport change made while it was busy.
+            sendMiniPadDesktopMode()
             windowError = command.error ?? "窗口操作失败"
             windowStatus = selectedRemoteWindow == nil ? "请选择远端窗口" : "正在观看 · 只读"
         case "prepare":
@@ -479,6 +527,7 @@ final class LabModel: ObservableObject {
             scheduleWindowLayout()
             expectedMediaSession = command.mediaSession
             controlLease=command.controlLease;controlState=command.controlState;inputSequence=0
+            if miniPadActive { sendMiniPadDesktopMode() }
             if command.selected != nil {
                 guard command.mediaSession != nil else { stop(); error = "主机未提供媒体会话"; return }
                 windowStatus = "等待所选窗口的首帧…"
@@ -514,14 +563,28 @@ final class LabModel: ObservableObject {
         #if os(macOS)
         let token = generation
         switch command.action {
+        case "miniPadMode":
+            guard sharesMainDisplay, enablesWindowControl, !windowBusy, let pointer = displayPointer,
+                  command.windowID == selectedRemoteWindow?.id, command.mediaSession == expectedMediaSession,
+                  command.controlLease == pointer.lease, let active = command.miniPadActive,
+                  command.viewport?.isValid != false else { return }
+            engine?.updateDesktopViewport(active ? command.viewport : nil)
+            do { try pointer.setMiniPadActive(active) }
+            catch {
+                sendWindow(WindowMessage(action: "miniPadModeError", requestID: command.requestID, mediaSession: command.mediaSession,
+                                         error: error.localizedDescription, controlLease: pointer.lease))
+            }
         case "input":
             if let pointer=displayPointer, sharesMainDisplay, enablesWindowControl, !windowBusy,
                command.windowID == selectedRemoteWindow?.id, command.mediaSession == expectedMediaSession,
                let input=command.input {
-                do {
-                    let state = try pointer.dispatch(input)
-                    sendWindow(WindowMessage(action:"inputResult",requestID:command.requestID,controlState:state))
-                } catch { sendWindow(WindowMessage(action:"inputResult",requestID:command.requestID,error:error.localizedDescription)) }
+                Task { @MainActor [weak self, weak pointer] in
+                    guard let self, let pointer, self.displayPointer === pointer else { return }
+                    var state: WindowControlState?, failure: String?
+                    do { state = try await pointer.dispatch(input) } catch { failure = error.localizedDescription }
+                    guard self.generation == token, self.displayPointer === pointer else { return }
+                    self.sendWindow(WindowMessage(action: "inputResult", requestID: command.requestID, error: failure, controlState: state))
+                }
                 return
             }
             guard enablesWindowControl,!windowBusy,let executor=hostControl,
@@ -695,7 +758,7 @@ final class LabModel: ObservableObject {
             else {Task { @MainActor in await HostWindowLayout.restoreNativeWindows().value }}
         }
         #endif
-        resetControl();windowControlSupported=false;directKeyboardSupported=false
+        resetControl();windowControlSupported=false;directKeyboardSupported=false;miniPadControlSupported=false
         if running, let diagnosticRunDirectory {
             exportReport(to: diagnosticRunDirectory.appendingPathComponent(mode == "host" ? "host.json" : "viewer.json"))
         }

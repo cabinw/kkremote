@@ -145,6 +145,13 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
     private var sdkDropDiagnostics: SDKDropDiagnostics?
     private var peer: RTCPeerConnection!
     private var channel: RTCDataChannel?
+    #if os(macOS)
+    private var desktopViewport: WindowViewport?
+    func updateDesktopViewport(_ viewport: WindowViewport?) {
+        desktopViewport = viewport
+        (source as? WindowCaptureSource)?.updateDesktopViewport(viewport)
+    }
+    #endif
     private var source: LabVideoSource?
     private var makeSource: ((Bool) throws -> LabVideoSource)?
     private var requestedHDR = false
@@ -393,7 +400,13 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
         guard isHost, !stopped, remoteReady, source == nil,
               peer.iceConnectionState == .connected || peer.iceConnectionState == .completed,
               let makeSource else { return }
-        do { source = try makeSource(negotiatedHDR); source?.start() }
+        do {
+            source = try makeSource(negotiatedHDR)
+            #if os(macOS)
+            (source as? WindowCaptureSource)?.updateDesktopViewport(desktopViewport)
+            #endif
+            source?.start()
+        }
         catch { onFailure?("无法启动协商的视频源：\(error.localizedDescription)") }
     }
 

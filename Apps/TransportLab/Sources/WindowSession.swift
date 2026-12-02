@@ -21,6 +21,13 @@ struct WindowViewport: Codable, Equatable {
     let height: Double
     /// Physical pixels per client point; absent on older clients. Never an AX size.
     var displayScale: Double? = nil
+    /// Fit the entire physical desktop in the viewer, capped by captured native pixels and the Host preset.
+    func desktopCanvas(native: CGSize) -> CGSize? {
+        guard isValid else { return nil }
+        let scale = displayScale ?? 1
+        let fit = min(1, width * scale / native.width, height * scale / native.height)
+        return MobileWindowSizing.capturePixels(for: native, pointPixelScale: fit, maximumPixels: native.width * native.height)
+    }
     var isValid: Bool {
         width.isFinite && height.isFinite && (200...2000).contains(width) && (150...2000).contains(height) &&
         (displayScale.map { $0.isFinite && (1...3).contains($0) } ?? true)
@@ -46,6 +53,17 @@ struct WindowMessage: Codable {
     var appIcons: [String: Data]? = nil
     var includeDockOrder: Bool? = nil
     var dockOrder: [String]? = nil
+    var miniPadActive: Bool? = nil
+
+    func enqueueInput(in queue: inout [WindowMessage]) {
+        // Only coalesce contiguous, unsent moves for one source and control lease.
+        if input?.kind == "dragMove", let last = queue.last, last.input?.kind == "dragMove",
+           mediaSession == last.mediaSession, windowID == last.windowID, input?.lease == last.input?.lease {
+            queue[queue.count - 1] = self
+        } else {
+            queue.append(self)
+        }
+    }
 }
 
 #if os(macOS)
