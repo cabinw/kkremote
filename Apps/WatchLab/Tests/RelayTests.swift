@@ -5,13 +5,21 @@ import WatchConnectivity
 @MainActor final class RelayTests: XCTestCase {
     func testZoomMapsTouchesAndCropToWindow() throws {
         for aspect in [0.6, 1.0, 2.2] {
-            for zoom in [1.0, 2.5, 5.0] {
-                let v = WatchViewport(canvas: CGSize(width: 183, height: 120), aspect: aspect, zoom: zoom,
+            let canvas = CGSize(width: 183, height: 120)
+            let fill = WatchViewport(canvas: canvas, aspect: aspect, zoom: 1, center: .zero)
+            XCTAssertGreaterThanOrEqual(fill.size.width + 0.00001, canvas.width)
+            XCTAssertGreaterThanOrEqual(fill.size.height + 0.00001, canvas.height)
+            XCTAssertEqual(fill.size.width / fill.size.height, aspect, accuracy: 0.00001)
+            for zoom in [fill.fitZoom, 1.0, 2.5, 5.0] {
+                let v = WatchViewport(canvas: canvas, aspect: aspect, zoom: zoom,
                                       center: CGPoint(x: 0.95, y: 0.1))
                 XCTAssertTrue(WatchWire.full.contains(v.crop))
                 XCTAssertEqual(v.point(at: CGPoint(x: 91.5, y: 60)).x, v.center.x, accuracy: 0.00001)
                 XCTAssertEqual(v.point(at: CGPoint(x: 91.5, y: 60)).y, v.center.y, accuracy: 0.00001)
-                if zoom == 1 { XCTAssertEqual(v.crop.width, 1, accuracy: 0.00001) }
+                if zoom == fill.fitZoom {
+                    XCTAssertEqual(v.crop.width, 1, accuracy: 0.00001)
+                    XCTAssertEqual(v.crop.height, 1, accuracy: 0.00001)
+                }
             }
         }
     }

@@ -11,15 +11,14 @@ xcodegen generate --spec Apps/WatchLab/project.yml
 open Apps/WatchLab/KKRemoteWatchTest.xcodeproj
 ```
 
-先用 `KKRemoteWatchPhone` scheme 运行到已配对的 iPhone，再用 `KKRemoteWatch` scheme 运行到实体 Apple Watch。支持 iOS 18 和 watchOS 11 起。Mac Host 需要支持物理窗口捕获和窗口控制，使用原有地址与配对。
+先用 `KKRemoteWatchPhone` scheme 运行到已配对的 iPhone，再用 `KKRemoteWatch` scheme 运行到实体 Apple Watch。支持 iOS 18 和 watchOS 11 起。Mac Host 需要支持物理窗口捕获，使用原有地址与配对。
 
-## 一轮验收
+## 全屏显示验收
 
 1. 在 Mac 打开一个空的测试聊天或下面的独立输入测试窗口。
 2. 在 iPhone 打开 **KKRemote Watch Test**，点 **连接 Mac → 窗口**，选中目标窗口，确认可以看到画面。
-3. 在手表打开 **KKRemote**。转表冠缩放，拖动平移。轻点画面可设定下一次放大的中心。表上先缩放本地图片，再请求可见区域的裁图；停留时约每两秒请求新画面。
-4. 点 **定位**，再点画面中真实的输入框。等 **回复** 可用后，点 **回复 → 听写或输入**，使用系统听写，说一句话并核对文字。
-5. 点 **发送并回车**。手表会等待 Mac 确认文字输入，再发回车。独立测试窗口应显示“已收到：”与所说的文字。遇到回执超时，先看 Mac 界面确认实际结果。
+3. 在手表打开 **KKRemote**。画面按原比例居中铺满表屏。转动表冠可以放大细节或缩小到完整窗口，拖动画面可查看边缘。停留时约每两秒刷新一次。
+4. 在 Mac 更改窗口内容，检查手表是否更新。手表此次仅发送画面请求。
 
 ### 独立输入测试窗口
 

@@ -4,11 +4,14 @@ import Foundation
 struct WatchViewport {
     let canvas: CGSize
     let size: CGSize
+    let fitZoom: CGFloat
     let center: CGPoint
 
     init(canvas: CGSize, aspect: CGFloat, zoom: CGFloat, center requested: CGPoint) {
         self.canvas = canvas
-        let width = min(canvas.width, canvas.height * aspect) * zoom
+        let fillWidth = max(canvas.width, canvas.height * aspect)
+        fitZoom = fillWidth > 0 ? min(canvas.width, canvas.height * aspect) / fillWidth : 1
+        let width = fillWidth * max(fitZoom, zoom)
         size = CGSize(width: width, height: width / aspect)
         func clamp(_ value: CGFloat, _ visible: CGFloat, _ content: CGFloat) -> CGFloat {
             let half = min(0.5, visible / max(1, content) / 2)
