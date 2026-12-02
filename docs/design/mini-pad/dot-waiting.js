@@ -4,7 +4,6 @@
   const period = 4.2;
   const inkStart = .50, inkEnd = 1.60;
   const flowStart = 1.85, flowEnd = 4.05;
-  const dry = [87, 82, 97];
   const tau = 2 * Math.PI;
   const backdrop = "#0b0023";
   const pitchInAtlas = 22;
@@ -66,15 +65,24 @@
     const fingers = 1 + .15*Math.sin(4*angle+.6) + .10*Math.cos(7*angle-.8);
     const reach = Math.hypot(dx, dy) / fingers + .034*Math.sin(13*x+9*y) + .027*grain;
     const entry = clamp(reach / 1.18) * .83;
-    const cool = Math.exp(-.5 * (((x-.04)/.105)**2 + ((y-.31)/.23)**2));
-    const warm = Math.exp(-.5 * (((x-.98)/.14)**2 + ((y-.59)/.25)**2));
-    const hue = Math.round((hues-1)*clamp(.35 + .32*x - .49*cool + .43*warm));
+    const coolX = (x - .045 - .012*Math.sin(17*y)) / .053;
+    const warmX = (x - .986 + .009*Math.cos(20*y)) / .038;
+    const cool = ramp((y-.025)/.11) * Math.exp(-.5 * (coolX**2 + ((y-.30)/.17)**2));
+    const warm = Math.exp(-.5 * (warmX**2 + ((y-.59)/.105)**2));
+
+    // The splash stains a few individual beads. Gaps inside each cluster
+    // keep the darker lattice visible even where the ink is most intense.
+    const coverage = .77*cool + .19*warm;
+    const pickup = ramp((coverage - hash(key + 24709)) / .15 + .35) * ramp(coverage / .14);
+    const hue = Math.round((hues-1)*clamp(.35 + .32*x - .65*Math.sqrt(cool) + .62*Math.sqrt(warm)));
     const tone = hue / (hues-1) * (tones.length-1);
     const i = Math.floor(tone), f = tone-i;
-    const body = 1-ramp((y - .46 - .035*Math.cos(tau*x)) / .48);
-    const strength = clamp(.18 + (.22 + .30*grain)*body + (.39+.22*grain)*cool + (.35+.19*grain)*warm);
-    const pigment = tones[i].map((v,c) => 12 + (v+f*(tones[Math.min(i+1,tones.length-1)][c]-v)-12)*strength);
-    return {row, entry, hue, pigment, strength, tailSeed: hash(key+19397)};
+    const pigment = tones[i].map((v,c) => v+f*(tones[Math.min(i+1,tones.length-1)][c]-v));
+    const strength = .02 + .055*grain + .08*cool + .08*warm + pickup*(.58+.27*grain);
+    // Fainter deposits catch the light in passing as the ink moves downstream.
+    const upperField = 1 - ramp((y - .43 - .10*x) / .30);
+    const glint = upperField * (.18+.64*grain) * ramp((hash(key+37013)-.16)/.68);
+    return {row, entry, hue, pigment, strength, glint, tailSeed: hash(key+19397)};
   }
 
   let layout;
@@ -91,7 +99,11 @@
       for (let row=-steps-1; row<rows+4; row++) {
         drops.push(makeDrop(col, row, x, (row+.5)/rows));
       }
-      lanes.push({x: x*fieldWidth, steps, drops});
+      // A little variation across columns keeps the unlit field quiet. Sampling
+      // it by column also keeps the opening and closing frames identical.
+      const relief = .20 + .68*hash(col+509) + .12*(1+Math.cos(tau*3*x));
+      const dry = [11+13*relief, 12*relief, 35+13*relief].map(Math.round);
+      lanes.push({x: x*fieldWidth, steps, drops, dry});
     }
     return {width, height, fieldWidth, fieldHeight, pitch, rowPitch: fieldHeight/rows, lanes};
   }
@@ -118,16 +130,21 @@
     ctx.translate((width-fieldWidth)/2, (height-fieldHeight)/2);
     ctx.beginPath(); ctx.rect(0, 0, fieldWidth, fieldHeight); ctx.clip();
 
-    for (const {x, steps, drops} of lanes) {
+    for (const {x, steps, drops, dry} of lanes) {
+      const wave = 1 - ramp(Math.abs(x/fieldWidth - distance) / .56);
+      const reflection = wave * speed * .5;
       for (const drop of drops) {
         const head = (drop.row + .5 + steps*distance)*rowPitch;
         if (head < -radius || head > fieldHeight+4*pitch) continue;
         const ink = ramp((wash-drop.entry)/.17)*retainedInk;
+        const light = clamp(drop.strength + drop.glint*reflection);
+        const opacity = ink * light;
         const tail = wake * ink * (.04 + 1.65*drop.tailSeed**2) * steps/6;
         const k = Math.min(lengths-1, Math.round(tail*(lengths-1)/3.05));
-        if (k > 0) {
+        const trailOpacity = .76 * opacity * ramp((opacity-.06)/.15);
+        if (k > 0 && trailOpacity > 0) {
           const h = textures[k];
-          ctx.globalAlpha = ink * drop.strength;
+          ctx.globalAlpha = trailOpacity;
           ctx.drawImage(sprites, drop.hue*spriteWidth, k*spriteHeight, spriteWidth, h,
             x-spriteWidth*scale/2, head-(h-1)*scale+radius, spriteWidth*scale, h*scale);
           ctx.globalAlpha = 1;
@@ -135,9 +152,9 @@
         // All three stages use this same circle. Until gravity starts, the paint
         // front can only change its RGB; it cannot change its size or position.
         const p = drop.pigment;
-        const r = Math.round(dry[0] + (p[0]-dry[0])*ink);
-        const g = Math.round(dry[1] + (p[1]-dry[1])*ink);
-        const b = Math.round(dry[2] + (p[2]-dry[2])*ink);
+        const r = Math.round(dry[0] + (p[0]-dry[0])*opacity);
+        const g = Math.round(dry[1] + (p[1]-dry[1])*opacity);
+        const b = Math.round(dry[2] + (p[2]-dry[2])*opacity);
         ctx.fillStyle = "rgb("+r+","+g+","+b+")";
         ctx.beginPath(); ctx.arc(x, head, radius, 0, tau); ctx.fill();
       }
