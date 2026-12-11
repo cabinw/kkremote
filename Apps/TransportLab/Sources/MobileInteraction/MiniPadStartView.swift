@@ -17,6 +17,31 @@ struct MiniPadStartView: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var startSurface: Color {
+        colorScheme == .dark ? Color(uiColor: .systemBackground) : MiniPadPalette.surface
+    }
+
+    private var cardSurface: Color {
+        colorScheme == .dark ? Color(uiColor: .secondarySystemBackground) : MiniPadPalette.secondarySurface
+    }
+
+    private var cardFooterSurface: Color {
+        colorScheme == .dark ? Color(uiColor: .tertiarySystemBackground) : .white
+    }
+
+    private var primaryText: Color {
+        colorScheme == .dark ? .primary : MiniPadPalette.primaryText
+    }
+
+    private var secondaryText: Color {
+        colorScheme == .dark ? .secondary : MiniPadPalette.secondaryText
+    }
+
+    private var cardEdge: Color {
+        colorScheme == .dark ? Color.white.opacity(0.14) : MiniPadPalette.edge
+    }
 
     private var title: String {
         let name = hostName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -34,14 +59,14 @@ struct MiniPadStartView: View {
                 HStack(spacing: 4) {
                     Text("Connect to a Mac")
                         .font(.title3.weight(.semibold))
-                        .foregroundStyle(MiniPadPalette.primaryText)
+                        .foregroundStyle(primaryText)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     Button(action: settings) {
                         Image(systemName: "gearshape")
                             .font(.system(size: 17, weight: .regular))
-                            .foregroundStyle(MiniPadPalette.secondaryText)
+                            .foregroundStyle(secondaryText)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -60,29 +85,29 @@ struct MiniPadStartView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(verbatim: title)
                                     .font(.headline)
-                                    .foregroundStyle(MiniPadPalette.primaryText)
+                                    .foregroundStyle(primaryText)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Text("Mac desktop")
                                     .font(.subheadline)
-                                    .foregroundStyle(MiniPadPalette.secondaryText)
+                                    .foregroundStyle(secondaryText)
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "arrow.right")
                                 .font(.body.weight(.medium))
-                                .foregroundStyle(MiniPadPalette.secondaryText)
+                                .foregroundStyle(secondaryText)
                                 .accessibilityHidden(true)
                         }
                         .padding(.horizontal, 15)
                         .padding(.vertical, 12)
-                        .background(.white)
+                        .background(cardFooterSurface)
                     }
                     .frame(width: side, height: side)
-                    .background(MiniPadPalette.secondarySurface)
+                    .background(cardSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(MiniPadPalette.edge, lineWidth: 1)
+                            .strokeBorder(cardEdge, lineWidth: 1)
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
@@ -95,14 +120,14 @@ struct MiniPadStartView: View {
                 if let notice, !notice.isEmpty {
                     Text(verbatim: notice)
                         .font(.footnote)
-                        .foregroundStyle(MiniPadPalette.secondaryText)
+                        .foregroundStyle(secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(width: side)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(MiniPadPalette.surface)
+        .background(startSurface.ignoresSafeArea())
     }
 }
 

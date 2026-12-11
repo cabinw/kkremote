@@ -13,6 +13,19 @@ struct IOSLabView: View {
     @State private var resumeWindow: RemoteWindow?
     @State private var awaitingResumeCatalog = false
     @State private var resumeTask: Task<Void,Never>?
+    @StateObject private var snapshotController = MiniPadVideoSnapshotController()
+    @State private var fastResumeTicket: FastResumeTicket?
+    @State private var resumeSnapshot: UIImage?
+    @State private var isRecovering = false
+    @State private var recoveryStartedAt: Date?
+    @State private var recoveryElapsed: TimeInterval = 0
+    @State private var recoveredElapsed: TimeInterval?
+    @State private var recoveryTimerTask: Task<Void, Never>?
+    @State private var recoveryClearTask: Task<Void, Never>?
+    @State private var miniPadForm: MiniPadDisplayForm = .innerPortrait
+    @State private var miniPadPanelCollapsed = false
+    @State private var miniPadQueuedKeys = 0
+    @State private var miniPadWindowSize: CGSize = .zero
     @State private var interactionPractice = false
     @State private var phonePreview = false
     @State private var xPreview = false
@@ -35,16 +48,22 @@ struct IOSLabView: View {
     @AppStorage("viewerDuoLayout") private var preferDuoLayout = false
     @State private var hasHinge = false
     @AppStorage("viewerMiniPadLayout") private var preferMiniPad = false
+    @AppStorage("miniPadFastResume") private var miniPadFastResume = true
+    @AppStorage("miniPadDefaultArrow") private var miniPadDefaultArrowRaw = MiniPadArrowDirection.right.rawValue
+    @AppStorage("miniPadGlassConnectionEffect") private var miniPadGlassConnectionEffect = false
     @State private var hingeFullyOpen = false
     @State private var widePhoneSurface = false
     @State private var didFinishDesktopEntrance = false
+    private var miniPadDefaultArrow: MiniPadArrowDirection {
+        MiniPadArrowDirection(rawValue: miniPadDefaultArrowRaw) ?? .right
+    }
     private var compactPad: Bool {
         guard UIDevice.current.userInterfaceIdiom == .pad,
               let screen = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.screen else { return false }
         return min(screen.bounds.width, screen.bounds.height) <= 768
     }
     private var usesMiniPad: Bool {
-        hingeFullyOpen || compactPad || ((preferMiniPad || widePhoneSurface) && !hingePartiallyOpen && !hingeClosed)
+        hingeFullyOpen || hingeClosed || compactPad || ((preferMiniPad || widePhoneSurface) && !hingePartiallyOpen)
     }
     @State private var hingeClosed = false
     @State private var hingePartiallyOpen = false
@@ -87,7 +106,7 @@ struct IOSLabView: View {
         }
         .background {
             if isPhone {
-                let backdrop = showsMiniPadWorkspace ? MiniPadPalette.surface : edgeAppearance.background
+                let backdrop = showsMiniPadWorkspace ? (model.running ? Color.black : Color(uiColor: .systemBackground)) : edgeAppearance.background
                 backdrop.ignoresSafeArea()
                     .background(WindowSceneBackground(color: backdrop))
                     .allowsHitTesting(false)
@@ -147,29 +166,95 @@ struct IOSLabView: View {
         .onChange(of: model.track.map(ObjectIdentifier.init)) { _, _ in edgeAppearance.bind(model.track);sampleVisibleEdge() }
         .onChange(of: viewport.geometry.contentRect) { _, _ in sampleVisibleEdge() }
         .onChange(of: videoSourceSize) { _, _ in sampleVisibleEdge() }
+        .onChange(of: workspaceSourceSize, initial: true) { _, size in
+            snapshotController.sourceAspect = size.height > 0 ? size.width / size.height : nil
+        }
+        .onChange(of: isRecovering && hasVideo && model.canControl) { _, ready in
+            guard ready else { return }
+            let elapsed = recoveryStartedAt.map { Date().timeIntervalSince($0) } ?? recoveryElapsed
+            recoveryTimerTask?.cancel(); recoveryTimerTask = nil
+            recoveredElapsed = elapsed
+            isRecovering = false
+            recoveryClearTask?.cancel()
+            recoveryClearTask = Task { @MainActor in
+                do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
+                recoveredElapsed = nil
+                resumeSnapshot = nil
+                recoveryStartedAt = nil
+                recoveryElapsed = 0
+            }
+        }
+        .onChange(of: model.error) { _, err in
+            if err != nil, isRecovering, !model.running, resumeTask == nil {
+                cancelRecoveryState()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                resumeTask?.cancel();resumeTask = nil
+                resumeTask?.cancel(); resumeTask = nil
+                recoveryTimerTask?.cancel(); recoveryTimerTask = nil
+                recoveryClearTask?.cancel(); recoveryClearTask = nil
+                isRecovering = false
+                recoveredElapsed = nil
+                recoveryElapsed = 0
+
                 if model.running && model.mode == "viewer" {
-                    var profile = preferences.profile
-                    profile.host = model.host;profile.pairingCode = model.pairingKey
-                    profile.port = model.port;profile.mediaPort = model.mediaPort
-                    profile.route = model.mediaRoute;profile.transport = model.bridgeTransport
-                    profile.network = model.networkLabel
-                    resumeProfile = profile;resumeWindow = model.selectedRemoteWindow
+                    if showsMiniPadWorkspace {
+                        resumeSnapshot = snapshotController.capture()
+                        if miniPadFastResume, let ticket = model.suspendForFastResume() {
+                            fastResumeTicket = ticket
+                            resumeProfile = nil
+                            resumeWindow = ticket.selectedWindow
+                            awaitingResumeCatalog = false
+                        } else {
+                            fastResumeTicket = nil
+                            var profile = preferences.profile
+                            profile.host = model.host; profile.pairingCode = model.pairingKey
+                            profile.port = model.port; profile.mediaPort = model.mediaPort
+                            profile.route = model.mediaRoute; profile.transport = model.bridgeTransport
+                            profile.network = model.networkLabel
+                            resumeProfile = profile; resumeWindow = model.selectedRemoteWindow
+                            awaitingResumeCatalog = false
+                            model.stop()
+                        }
+                    } else {
+                        fastResumeTicket = nil
+                        resumeSnapshot = nil
+                        var profile = preferences.profile
+                        profile.host = model.host; profile.pairingCode = model.pairingKey
+                        profile.port = model.port; profile.mediaPort = model.mediaPort
+                        profile.route = model.mediaRoute; profile.transport = model.bridgeTransport
+                        profile.network = model.networkLabel
+                        resumeProfile = profile; resumeWindow = model.selectedRemoteWindow
+                        awaitingResumeCatalog = false
+                        model.stop()
+                    }
+                } else {
+                    awaitingResumeCatalog = false
+                    model.stop()
                 }
-                awaitingResumeCatalog = false;phoneWindows = false;model.stop()
+                phoneWindows = false
                 edgeAppearance.bind(nil)
-            } else if phase == .active, let profile = resumeProfile {
-                guard !model.running,profile.validationError == nil else { return }
-                // The existing persistent Host releases media before reopening
-                // its listener (one second). Do not race that teardown on a quick return.
-                resumeTask = Task { @MainActor in
-                    try? await Task.sleep(for:.milliseconds(1500))
-                    guard !Task.isCancelled,scenePhase == .active,!model.running else { return }
-                    resumeProfile = nil
-                    awaitingResumeCatalog = true;profile.apply(to:model);model.connect()
-                    resumeTask = nil
+            } else if phase == .active {
+                if showsMiniPadWorkspace, miniPadFastResume, let ticket = fastResumeTicket {
+                    guard !model.running else { return }
+                    fastResumeTicket = nil
+                    beginRecovery()
+                    model.fastResume(with: ticket, viewport: currentResumeViewport)
+                } else if let profile = resumeProfile {
+                    guard !model.running, profile.validationError == nil else { return }
+                    if showsMiniPadWorkspace {
+                        beginRecovery()
+                    }
+                    // The existing persistent Host releases media before reopening
+                    // its listener (one second). Do not race that teardown on a quick return.
+                    resumeTask = Task { @MainActor in
+                        try? await Task.sleep(for:.milliseconds(1500))
+                        guard !Task.isCancelled,scenePhase == .active,!model.running else { return }
+                        resumeProfile = nil
+                        awaitingResumeCatalog = true;profile.apply(to:model);model.connect()
+                        resumeTask = nil
+                    }
                 }
             }
         }
@@ -208,9 +293,31 @@ struct IOSLabView: View {
 
     @ViewBuilder private var clientWorkspace: some View {
         if showsMiniPadWorkspace {
-            MiniPadWorkspace(model: model, viewport: viewport, hostName: currentHost,
-                             deferToWindowRestore: restoringAppWindow, connect: connectOrStop, settings: { page = 1 },
-                             onDesktopRevealed: { didFinishDesktopEntrance = true }, video: { streamContent })
+            MiniPadWorkspace(
+                model: model,
+                viewport: viewport,
+                hostName: currentHost,
+                isOuterDisplay: hingeClosed,
+                deferToWindowRestore: restoringAppWindow,
+                snapshotController: snapshotController,
+                isRecovering: isRecovering,
+                recoveryElapsed: recoveryElapsed,
+                recoveredElapsed: recoveredElapsed,
+                resumeSnapshot: resumeSnapshot,
+                defaultArrowDirection: miniPadDefaultArrow,
+                useGlassConnectionEffect: miniPadGlassConnectionEffect,
+                fastResumeEnabled: $miniPadFastResume,
+                onWorkspaceStateChange: { form, collapsed, queuedKeys, windowSize in
+                    miniPadForm = form
+                    miniPadPanelCollapsed = collapsed
+                    miniPadQueuedKeys = queuedKeys
+                    miniPadWindowSize = windowSize
+                },
+                connect: connectOrStop,
+                settings: { page = 1 },
+                onDesktopRevealed: { didFinishDesktopEntrance = true },
+                video: { streamContent }
+            )
         } else if usesDuoLayout && model.running {
             DuoWorkspace(model: model, viewport: viewport, keyboard: phoneText,
                          showingDock: $phoneWindows, partiallyOpen: hingePartiallyOpen,
@@ -353,7 +460,7 @@ struct IOSLabView: View {
     }
 
     private var videoSurround: Color {
-        if showsMiniPadWorkspace { return MiniPadPalette.surface }
+        if showsMiniPadWorkspace { return .clear }
         return usesDuoLayout ? .black : edgeAppearance.background
     }
 
@@ -372,6 +479,7 @@ struct IOSLabView: View {
                     let scale = max(size.width/videoSourceSize.width,size.height/videoSourceSize.height)
                     let rendererSize = geometry.pixelExact ? size : CGSize(width:videoSourceSize.width*scale,height:videoSourceSize.height*scale)
                     ColorManagedVideo(track:track,desktopColors:(isPhone || usesDuoLayout || usesMiniPad) && desktopColors).id((isPhone || usesDuoLayout || usesMiniPad) && desktopColors)
+                        .environment(\.miniPadSnapshotController, snapshotController)
                         .frame(width:rendererSize.width,height:rendererSize.height)
                         .frame(width:size.width,height:size.height,alignment:.topLeading).clipped()
                         // HEVC is opaque: the captured macOS corner surround cannot
@@ -386,7 +494,8 @@ struct IOSLabView: View {
                     Image(systemName: "display").font(.title)
                     Text(resumeTask != nil ? "正在恢复连接…" : (model.windowSupported ? "请选择远端窗口" :
                         (model.running ? "等待远端画面" : "准备开始测试"))).font(.headline)
-                    Text(model.windowError ?? (model.windowSupported ? model.windowStatus :
+                    let suppressWindowError = showsMiniPadWorkspace && miniPadForm == .innerPortrait
+                    Text((suppressWindowError ? nil : model.windowError) ?? (model.windowSupported ? model.windowStatus :
                         (model.running ? model.status : "使用已保存的连接设置"))).font(.caption).multilineTextAlignment(.center)
                 }.foregroundStyle(.primary).padding()
             }
@@ -518,7 +627,13 @@ struct IOSLabView: View {
             "nativeLuma":edgeAppearance.nativeColor.flatMap { HDRFormat.lumaSamples($0) } ?? [:],
             "displayHeadroom":UIScreen.main.currentEDRHeadroom,"potentialHeadroom":UIScreen.main.potentialEDRHeadroom,
             "displayEnqueued":model.sample.receiverDetails?.presentations.filter { $0.active }.reduce(0) { $0+$1.enqueued } ?? 0,
-            "displayFailures":model.sample.receiverDetails?.presentations.filter { $0.active }.reduce(0) { $0+$1.failures } ?? 0]
+            "displayFailures":model.sample.receiverDetails?.presentations.filter { $0.active }.reduce(0) { $0+$1.failures } ?? 0,
+            "miniPadForm": miniPadFormName,
+            "panelCollapsed": miniPadPanelCollapsed,
+            "hasWallpaper": model.wallpaperJPEG != nil,
+            "fastResumeSupported": model.fastResumeSupported,
+            "resuming": isRecovering || model.isFastResuming,
+            "queuedKeys": miniPadQueuedKeys]
         guard let data = try? JSONSerialization.data(withJSONObject:fields),let value = String(data:data,encoding:.utf8) else { return "{}" }
         return value
     }
@@ -659,6 +774,19 @@ struct IOSLabView: View {
                     Text("Check the host, ports and pairing code.").foregroundStyle(.secondary)
                 }
             }
+            Section {
+                Toggle("Fast Resume", isOn: $miniPadFastResume)
+                Picker("Default Arrow Direction", selection: $miniPadDefaultArrowRaw) {
+                    ForEach(MiniPadArrowDirection.allCases, id: \.rawValue) { direction in
+                        Text("\(direction.symbol) \(direction.rawValue.capitalized)").tag(direction.rawValue)
+                    }
+                }
+                Toggle("Liquid Glass Connection Ring", isOn: $miniPadGlassConnectionEffect)
+            } header: {
+                Text("Mini Pad")
+            } footer: {
+                Text("When Liquid Glass Connection Ring is off, Ink & Paper is used during connection.")
+            }
             if !hasHinge && !compactPad {
                 Section { Toggle("Mini Pad", isOn: $preferMiniPad) }
             }
@@ -666,10 +794,6 @@ struct IOSLabView: View {
                 LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(MiniPadPalette.surface)
-        .presentationBackground(MiniPadPalette.surface)
-        .preferredColorScheme(.light)
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -731,10 +855,66 @@ struct IOSLabView: View {
     private func portField(_ title: String, value: Binding<String>) -> some View {
         HStack { Text(title); Spacer(); TextField(title, text: value).multilineTextAlignment(.trailing).keyboardType(.numberPad).frame(width: 110) }
     }
+    private var miniPadFormName: String {
+        switch miniPadForm {
+        case .innerPortrait: return "innerPortrait"
+        case .innerLandscape: return "innerLandscape"
+        case .outerPortrait: return "outerPortrait"
+        case .outerLandscape: return "outerLandscape"
+        }
+    }
+
+    private var currentResumeViewport: WindowViewport? {
+        let candidate = miniPadWindowSize.width >= 200 && miniPadWindowSize.height >= 150
+            ? miniPadWindowSize
+            : viewport.geometry.viewport
+        let next = WindowViewport(
+            width: Double(candidate.width.rounded()),
+            height: Double(candidate.height.rounded()),
+            displayScale: Double(displayScale)
+        )
+        return next.isValid ? next : nil
+    }
+
+    private func beginRecovery() {
+        recoveryClearTask?.cancel(); recoveryClearTask = nil
+        recoveryTimerTask?.cancel(); recoveryTimerTask = nil
+        let start = Date()
+        recoveryStartedAt = start
+        recoveryElapsed = 0
+        recoveredElapsed = nil
+        isRecovering = true
+        recoveryTimerTask = Task { @MainActor in
+            while !Task.isCancelled && isRecovering {
+                recoveryElapsed = Date().timeIntervalSince(start)
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+        }
+    }
+
+    private func cancelRecoveryState() {
+        recoveryTimerTask?.cancel(); recoveryTimerTask = nil
+        recoveryClearTask?.cancel(); recoveryClearTask = nil
+        isRecovering = false
+        fastResumeTicket = nil
+        resumeSnapshot = nil
+        recoveredElapsed = nil
+        recoveryStartedAt = nil
+        recoveryElapsed = 0
+    }
+
     private func connectOrStop() {
-        resumeTask?.cancel();resumeTask = nil
-        resumeProfile = nil;awaitingResumeCatalog = false;resumeWindow = nil
-        if model.running { model.stop(); return }
+        resumeTask?.cancel(); resumeTask = nil
+        resumeProfile = nil; awaitingResumeCatalog = false; resumeWindow = nil
+        cancelRecoveryState()
+        if model.running {
+            if showsMiniPadWorkspace {
+                model.disconnectGracefully()
+            } else {
+                model.stop()
+            }
+            return
+        }
         guard preferences.save() else { page = 1; return }
         preferences.profile.apply(to: model)
         model.connect()

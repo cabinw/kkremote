@@ -21,6 +21,9 @@ final class SampleBufferRenderer: NSObject, RTCVideoRenderer, PresentationObserv
     #if os(iOS)
     var entranceFrameRequest: MiniPadFrameRequest?
     private var submittedEntrance: UUID?
+    private var lastDisplayedBuffer: CVPixelBuffer?
+    private var lastNativeSize: CGSize?
+    weak var snapshotController: MiniPadVideoSnapshotController?
     #endif
     private let imageTransform:((CVPixelBuffer,CGSize?)->CVPixelBuffer?)?
     private struct Pending {
@@ -64,6 +67,9 @@ final class SampleBufferRenderer: NSObject, RTCVideoRenderer, PresentationObserv
         if let latest { record(.displayDrop, latest, reason: "rebind_pending"); state.cancelled += 1 }
         telemetry?.trace?.record(.displayStop, reason: "rebind", observerID: state.observerID)
         generation += 1; latest = nil; scheduled = false; stopped = false
+        #if os(iOS)
+        lastDisplayedBuffer = nil; lastNativeSize = nil
+        #endif
         telemetry = context; state = PresentationSample(observerID: UUID().uuidString); waits.removeAll()
         let proxy = Binding(self, generation, context, state.observerID)
         context?.trace?.record(.displayBind, observerID: state.observerID)
@@ -142,9 +148,13 @@ final class SampleBufferRenderer: NSObject, RTCVideoRenderer, PresentationObserv
         }
         renderer.enqueue(sample)
         #if os(iOS)
+        let nativeSize = CGSize(width: CVPixelBufferGetWidth(native.pixelBuffer), height: CVPixelBufferGetHeight(native.pixelBuffer))
+        lock.lock()
+        lastDisplayedBuffer = displayBuffer
+        lastNativeSize = nativeSize
+        lock.unlock()
         if let request = entranceFrameRequest, request.track === track, submittedEntrance != request.id {
             submittedEntrance = request.id
-            let nativeSize = CGSize(width: CVPixelBufferGetWidth(native.pixelBuffer), height: CVPixelBufferGetHeight(native.pixelBuffer))
             request.encode(displayBuffer, nativeSize: nativeSize)
         }
         #endif
@@ -180,11 +190,42 @@ final class SampleBufferRenderer: NSObject, RTCVideoRenderer, PresentationObserv
         stopped = true; generation += 1
         if let latest { record(.displayDrop, latest, reason: "media_stop_pending"); state.cancelled += 1 }
         latest = nil; scheduled = false
+        #if os(iOS)
+        lastDisplayedBuffer = nil; lastNativeSize = nil
+        #endif
         telemetry?.trace?.record(.displayStop, reason: "media_stop", observerID: state.observerID)
         lock.unlock()
         if let binding { track?.remove(binding) }; binding = nil; track = nil
         layer.sampleBufferRenderer.flush()
     }
+    #if os(iOS)
+    func captureLatestSnapshot(sourceAspect: CGFloat? = nil) -> UIImage? {
+        lock.lock()
+        let buffer = lastDisplayedBuffer
+        let nativeSize = lastNativeSize
+        lock.unlock()
+        guard let buffer else { return nil }
+        let image = CIImage(cvPixelBuffer: buffer)
+        let extent = image.extent
+        guard !extent.isEmpty else { return nil }
+        let targetImage: CIImage
+        if let aspect = sourceAspect ?? entranceFrameRequest?.sourceAspect,
+           aspect.isFinite, aspect > 0,
+           let nativeSize, nativeSize.width > 0, nativeSize.height > 0 {
+            let width = min(nativeSize.width, nativeSize.height * aspect)
+            let height = width / aspect
+            let w = extent.width * width / nativeSize.width
+            let h = extent.height * height / nativeSize.height
+            let crop = CGRect(x: extent.minX, y: extent.maxY - h, width: w, height: h).intersection(extent)
+            targetImage = crop.isEmpty ? image : image.cropped(to: crop)
+        } else {
+            targetImage = image
+        }
+        let context = CIContext(options: [.cacheIntermediates: false])
+        guard let cgImage = context.createCGImage(targetImage, from: targetImage.extent) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+    #endif
 }
 
 #if os(macOS)
@@ -241,14 +282,45 @@ struct MiniPadFrameRequest {
     }
 }
 
+@MainActor
+final class MiniPadVideoSnapshotController: ObservableObject {
+    var sourceAspect: CGFloat?
+    private var ownerID: ObjectIdentifier?
+    private var provider: ((CGFloat?) -> UIImage?)?
+
+    func register(owner: AnyObject, _ provider: @escaping (CGFloat?) -> UIImage?) {
+        ownerID = ObjectIdentifier(owner)
+        self.provider = provider
+    }
+
+    func unregister(owner: AnyObject) {
+        guard ownerID == ObjectIdentifier(owner) else { return }
+        ownerID = nil
+        provider = nil
+    }
+
+    func capture() -> UIImage? {
+        provider?(sourceAspect)
+    }
+}
+
 private struct MiniPadFrameRequestKey: EnvironmentKey {
     static let defaultValue: MiniPadFrameRequest? = nil
+}
+
+private struct MiniPadSnapshotControllerKey: EnvironmentKey {
+    static let defaultValue: MiniPadVideoSnapshotController? = nil
 }
 
 extension EnvironmentValues {
     var miniPadFrameRequest: MiniPadFrameRequest? {
         get { self[MiniPadFrameRequestKey.self] }
         set { self[MiniPadFrameRequestKey.self] = newValue }
+    }
+
+    var miniPadSnapshotController: MiniPadVideoSnapshotController? {
+        get { self[MiniPadSnapshotControllerKey.self] }
+        set { self[MiniPadSnapshotControllerKey.self] = newValue }
     }
 }
 final class VideoSurface: UIView {
@@ -283,6 +355,7 @@ struct ColorManagedVideo: UIViewRepresentable {
     let track: RTCVideoTrack
     var desktopColors=false
     @Environment(\.miniPadFrameRequest) private var entranceFrameRequest
+    @Environment(\.miniPadSnapshotController) private var snapshotController
 
     init(track: RTCVideoTrack, desktopColors: Bool = false) {
         self.track = track
@@ -293,13 +366,28 @@ struct ColorManagedVideo: UIViewRepresentable {
     }
     func makeUIView(context: Context) -> VideoSurface {
         context.coordinator.entranceFrameRequest = entranceFrameRequest
+        registerSnapshotController(for: context.coordinator)
         context.coordinator.bind(track)
         return VideoSurface(renderer: context.coordinator,desktopColors:desktopColors)
     }
     func updateUIView(_ view: VideoSurface, context: Context) {
         context.coordinator.entranceFrameRequest = entranceFrameRequest
+        registerSnapshotController(for: context.coordinator)
         context.coordinator.bind(track)
     }
-    static func dismantleUIView(_ view: VideoSurface, coordinator: SampleBufferRenderer) { coordinator.stop() }
+    static func dismantleUIView(_ view: VideoSurface, coordinator: SampleBufferRenderer) {
+        coordinator.snapshotController?.unregister(owner: coordinator)
+        coordinator.snapshotController = nil
+        coordinator.stop()
+    }
+    private func registerSnapshotController(for coordinator: SampleBufferRenderer) {
+        if coordinator.snapshotController !== snapshotController {
+            coordinator.snapshotController?.unregister(owner: coordinator)
+            coordinator.snapshotController = snapshotController
+        }
+        snapshotController?.register(owner: coordinator) { [weak coordinator] aspect in
+            coordinator?.captureLatestSnapshot(sourceAspect: aspect)
+        }
+    }
 }
 #endif
