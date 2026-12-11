@@ -37,15 +37,21 @@ final class MiniPadWorkspaceTests: XCTestCase {
     private var settings: XCUIElement { app.buttons["miniPadSettings"] }
     private var grid: XCUIElement { app.descendants(matching: .any).matching(identifier: "miniPadConnectionGrid").firstMatch }
 
-    private let shortcutNames = ["Escape", "ShiftTab", "Interrupt", "Slash", "At", "ShiftReturn", "Arrow", "Command"]
+    private let shortcutNames = ["Escape", "ShiftTab", "Interrupt", "Slash", "At", "ShiftReturn", "Arrow", "Control", "Option", "Command"]
 
     private func expectCompactControlBars() {
         let shell = app.frame
         let mode = app.buttons["miniPadInputMode"]
         let allApps = app.buttons["miniPadAllApps"]
+        let collapse = app.buttons["miniPadCollapsePanel"]
+        let more = app.buttons["miniPadMore"]
         XCTAssertTrue(mode.waitForExistence(timeout: 5))
         XCTAssertTrue(allApps.exists)
+        XCTAssertTrue(collapse.exists)
+        XCTAssertTrue(more.exists)
         let modeFrame = mode.frame
+        let collapseFrame = collapse.frame
+        let moreFrame = more.frame
 
         let prefix = "miniPadShortcut-"
         let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
@@ -53,15 +59,15 @@ final class MiniPadWorkspaceTests: XCTestCase {
         let expectedCore = Set(shortcutNames.map { prefix + $0 })
         let isPortrait = shell.height >= shell.width
 
+        XCTAssertEqual(modeFrame.midY, collapseFrame.midY, accuracy: 2)
+        XCTAssertEqual(modeFrame.midY, moreFrame.midY, accuracy: 2)
+        XCTAssertLessThanOrEqual(modeFrame.maxX, collapseFrame.minX + 2)
+        XCTAssertLessThanOrEqual(collapseFrame.maxX, moreFrame.minX + 2)
+        XCTAssertEqual(displayed, expectedCore)
+
         if isPortrait {
-            let collapse = app.buttons["miniPadCollapsePanel"]
-            XCTAssertTrue(collapse.exists)
-            let collapseFrame = collapse.frame
-            XCTAssertEqual(modeFrame.midY, collapseFrame.midY, accuracy: 2)
             XCTAssertGreaterThan(modeFrame.midX, shell.midX)
-            XCTAssertLessThanOrEqual(modeFrame.maxX, collapseFrame.minX + 2)
-            XCTAssertGreaterThan(collapseFrame.midX, shell.maxX - shell.width * 0.15)
-            XCTAssertEqual(displayed, expectedCore)
+            XCTAssertGreaterThan(moreFrame.midX, shell.maxX - shell.width * 0.15)
 
             let first = app.buttons[prefix + "Escape"].frame
             let last = app.buttons[prefix + "Command"].frame
@@ -70,12 +76,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
             XCTAssertLessThanOrEqual(last.maxX, modeFrame.minX + 2)
             XCTAssertGreaterThan(allApps.frame.minY, modeFrame.maxY)
         } else {
-            let more = app.buttons["miniPadMore"]
-            XCTAssertTrue(more.exists)
-            XCTAssertEqual(modeFrame.midY, more.frame.midY, accuracy: 2)
             XCTAssertEqual(allApps.frame.midY, modeFrame.midY, accuracy: 2)
-            XCTAssertTrue(expectedCore.isSubset(of: displayed))
-            XCTAssertTrue(displayed.isSubset(of: expectedCore.union([prefix + "Control", prefix + "Option"])))
         }
     }
 
@@ -196,10 +197,12 @@ final class MiniPadWorkspaceTests: XCTestCase {
         let isPortrait = app.frame.height >= app.frame.width
         let mode = app.buttons["miniPadInputMode"]
         let allApps = app.buttons["miniPadAllApps"]
-        let keyboard = app.buttons["miniPadKey-q"].frame.union(app.buttons["miniPadKey-Space"].frame)
+        let keyQ = app.buttons["miniPadKey-q"]
+        let keyboard = keyQ.frame.union(app.buttons["miniPadKey-Space"].frame)
         let top = mode.frame.maxY
         XCTAssertLessThanOrEqual(top, keyboard.minY + 2)
         if isPortrait {
+            XCTAssertLessThan(top, keyQ.frame.minY - 12)
             expectNativeKeyFrames()
             XCTAssertLessThanOrEqual(keyboard.maxY, allApps.frame.minY + 2)
         }
@@ -342,6 +345,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertLessThan(modeFrame.midY, shell.minY + shell.height * 0.85)
         XCTAssertEqual(key.frame.minX - shell.minX, shell.maxX - rightmostKey.frame.maxX, accuracy: 2)
         XCTAssertLessThanOrEqual(modeFrame.maxY, key.frame.minY + 2)
+        XCTAssertLessThan(modeFrame.maxY, key.frame.minY - 12)
         XCTAssertGreaterThanOrEqual(allAppsFrame.minY, space.frame.maxY - 2)
 
         mode.tap()

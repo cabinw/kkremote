@@ -435,29 +435,35 @@ struct MiniPadWorkspace<Video: View>: View {
     private func innerPortraitPanel(metrics: MiniPadLayoutMetrics) -> some View {
         let panelShape = RoundedRectangle(cornerRadius: metrics.panelCornerRadius, style: .continuous)
         return ZStack(alignment: .topLeading) {
-            panelShape
-                .fill(Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.35))
-                .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
-                .miniPadGlass(panelShape)
-                .offset(x: metrics.panelRect.minX, y: metrics.panelRect.minY)
-
-            MiniPadPortraitStrip(
+            MiniPadFloatingToolbar(
                 trackpad: trackpad,
                 stickyModifiers: stickyModifiers,
+                dockApps: [],
+                showsDockCapsule: false,
+                compact: true,
                 defaultArrowDirection: defaultArrowDirection,
                 onKey: key,
                 onStickyTap: handleStickyTap,
                 onStickyLock: handleStickyLock,
+                onSelectApp: { _ in },
+                onAllApps: { showingAllApps = true },
                 onToggleTrackpad: toggleTrackpad,
                 onCollapse: {
                     withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
                         panelCollapsed = true
                     }
                 },
+                onMore: { showingSessionPanel = true },
                 onArrowFlowerChange: { arrowFlowerState = $0 }
             )
-            .frame(width: metrics.stripRect.width, height: metrics.stripRect.height)
-            .offset(x: metrics.stripRect.minX, y: metrics.stripRect.minY)
+            .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
+            .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
+
+            panelShape
+                .fill(Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.35))
+                .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
+                .miniPadGlass(panelShape)
+                .offset(x: metrics.panelRect.minX, y: metrics.panelRect.minY)
 
             inputSurface(metrics: metrics)
                 .disabled(showingEntrance)
@@ -480,10 +486,12 @@ struct MiniPadWorkspace<Video: View>: View {
         let dockItems = makeDockItems(from: catalog)
 
         return ZStack(alignment: .topLeading) {
-            MiniPadLandscapeToolbar(
+            MiniPadFloatingToolbar(
                 trackpad: trackpad,
                 stickyModifiers: stickyModifiers,
                 dockApps: dockItems,
+                showsDockCapsule: true,
+                compact: false,
                 defaultArrowDirection: defaultArrowDirection,
                 onKey: key,
                 onStickyTap: handleStickyTap,
@@ -493,6 +501,11 @@ struct MiniPadWorkspace<Video: View>: View {
                 },
                 onAllApps: { showingAllApps = true },
                 onToggleTrackpad: toggleTrackpad,
+                onCollapse: {
+                    withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
+                        panelCollapsed = true
+                    }
+                },
                 onMore: { showingSessionPanel = true },
                 onArrowFlowerChange: { arrowFlowerState = $0 }
             )
@@ -677,8 +690,8 @@ struct MiniPadWorkspace<Video: View>: View {
                 },
                 onArrowFlowerChange: { arrowFlowerState = $0 }
             )
-            .frame(width: metrics.stripRect.width, height: metrics.stripRect.height)
-            .offset(x: metrics.stripRect.minX, y: metrics.stripRect.minY)
+            .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
+            .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
 
             inputSurface(metrics: metrics)
                 .disabled(showingEntrance)
@@ -898,9 +911,10 @@ struct MiniPadWorkspace<Video: View>: View {
         }
 
         if queuedKeyCount > 0 {
+            let expandedTop = metrics.toolbarRect.isEmpty ? metrics.panelRect.minY : metrics.toolbarRect.minY
             let anchorY = activeCollapsed
                 ? (metrics.screenSize.height - max(14, safeBottom) - 74)
-                : (metrics.panelRect.minY - 24)
+                : (expandedTop - 24)
             MiniPadQueuedKeysPill(count: queuedKeyCount)
                 .position(x: metrics.screenSize.width / 2, y: max(80, anchorY))
                 .allowsHitTesting(false)
