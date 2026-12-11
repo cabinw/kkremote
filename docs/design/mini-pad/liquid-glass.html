@@ -160,7 +160,7 @@
   <div class="crumb">KKRemote / Mini Pad / Liquid Glass</div>
   <h1>全面拥抱液态玻璃，保留我们的特色</h1>
   <p class="lede">参考 Yosei 的悬浮玻璃工具栏和外屏全屏画面，改成 KKRemote 的做法：默认用自有虚拟键盘（只发按键、不带输入法），键盘和工具栏一起排版、尽量不占空间；保留双触控板；加入 vibe coding 快捷键；方向键收成一个；切回 App 立即恢复画面；不锁屏、不弹解锁。</p>
-  <div class="pills"><span>外屏 · 折叠</span><span>内屏 · 展开（横屏）</span><span>自有虚拟键盘</span><span>双触控板</span><span>vibe coding 键</span><span>秒级恢复</span><span>新连接动效</span></div>
+  <div class="pills"><span>外屏 · 折叠</span><span>内屏 · 横屏</span><span>内屏 · 竖屏</span><span>自有虚拟键盘</span><span>双触控板</span><span>vibe coding 键</span><span>秒级恢复</span><span>新连接动效</span></div>
 
   <section class="block">
     <h2>外屏 · 折叠</h2>
@@ -176,7 +176,7 @@
   </section>
 
   <section class="block">
-    <h2>内屏 · 展开</h2>
+    <h2>内屏 · 横屏</h2>
     <p>工具栏是一排悬浮玻璃胶囊，压在 Mac 画面下沿；下面是我们自己的玻璃键盘。没有输入法候选栏和 emoji 行，整体高度约为屏幕的 31%（Yosei 约 40%）。键盘和触控板占用同一块区域，切换时画面和指针不动。</p>
     <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i1"></div></div></div>
       <figcaption><b>键盘模式</b>从左到右：<kbd style="font-family:var(--mono)">esc</kbd> · Dock · vibe 键（模式 ⇧⇥、中断 ⌃C、/ 命令、@ 文件、⇧↵ 换行）· 粘滞修饰键 ⌃⌥⌘ · 键盘 / 触控板切换 · 会话。方向键只留一个 →，在空格右侧。</figcaption></figure>
@@ -185,6 +185,19 @@
         <figcaption><b>双触控板</b>左边小块管视图：两指捏合缩放、拖动平移；右边大块管指针：移动、轻点、两指滚动、按住拖拽。比例沿用现有黄金分割。</figcaption></figure>
       <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i3"></div></div></div>
         <figcaption><b>方向键长按</b>轻点发 →；按住弹出四向玻璃花瓣，手指滑到哪个方向就连发哪个，松手结束。默认键可在设置里改。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>内屏 · 竖屏</h2>
+    <p>竖屏宽度只有 669 pt，工具栏收成一行：Dock 折叠成一个按钮（点开是 Dock 面板），其余分组不变。键盘沿用 iPad 排列，删除键在第一行、回车在第二行，四行键高 44 pt，加上工具栏约占屏幕 30%。Mac 画面按竖屏可见区域生成，上半是终端，下半是预览。</p>
+    <div class="row outer">
+      <figure><div class="frame inner"><div class="fit inner" data-w="669" data-h="951"><div class="ab" id="p1"></div></div></div>
+        <figcaption><b>键盘模式</b>esc · Dock · vibe 键 · ⌃⌥⌘ · 键盘 / 触控板 · 会话，全部在一行。</figcaption></figure>
+      <figure><div class="frame inner"><div class="fit inner" data-w="669" data-h="951"><div class="ab" id="p2"></div></div></div>
+        <figcaption><b>双触控板</b>同一块区域换成视图 + 指针两块玻璃板，画面和指针位置不动。</figcaption></figure>
+      <figure><div class="frame inner"><div class="fit inner" data-w="669" data-h="951"><div class="ab" id="p3"></div></div></div>
+        <figcaption><b>Dock 展开 + 方向键长按</b>点 Dock 按钮从工具栏长出一条玻璃 Dock；按住 → 出四向花瓣。</figcaption></figure>
     </div>
   </section>
 
@@ -402,6 +415,57 @@ AB.i5 = () => `<div style="position:absolute;inset:-40px;filter:blur(28px) satur
       <div class="shimmer" style="font-size:14px;margin-top:6px">正在连接 · 局域网直连</div></div>
     <span class="glass cap" style="height:38px;padding:0 20px;font-size:14px;color:#ffffffd9;margin-top:6px">取消</span>
   </div>`;
+
+
+/* ---------- inner portrait (669 x 951) ---------- */
+const PW = 669, PH = 951, P_PAD = 18, P_GAP = 6, P_H = 44;
+const PU = (PW - P_PAD * 2 - P_GAP * 10) / 11.5;
+const P_TOP = PH - (12 + 4 * P_H + 3 * 7 + 24);
+const P_ARROW = { x: P_PAD + 1.75 * PU + P_GAP + 6.75 * PU + 7 * P_GAP + P_GAP + .625 * PU, y: P_TOP + 12 + 3 * (P_H + 7) + P_H / 2 };
+function portraitKeyboard(opts = {}) {
+  const u = PU, gap = P_GAP, h = P_H;
+  const row = (keys, mt = 0) => `<div class="krow" style="gap:${gap}px;margin-top:${mt}px">${keys}</div>`;
+  const L = s => [...s].map(c => key(c, u, h, '', 22)).join('');
+  const r1 = L('qwertyuiop') + key(I.del, u * 1.5, h, 'fn', 22);
+  const r2 = `<span style="width:${u * .5 - gap}px"></span>` + L('asdfghjkl') + key('return', u * 2 + gap, h, 'go', 14);
+  const r3 = key(I.shift, u * 1.25, h, 'fn', 22) + L('zxcvbnm') + L(',.') + key(I.shift, u * 1.25, h, 'fn', 22);
+  const r4 = key('123', u * 1.75, h, 'fn', 14) + key('', u * 6.75 + gap * 7, h) + key('→', u * 1.25, h, 'fn' + (opts.arrowPressed ? ' pressed' : ''), 20) + key(I.down, u * 1.75, h, 'fn', 22);
+  return `<div class="kb glass sheet" style="height:${PH - P_TOP}px;padding-top:12px">${row(r1)}${row(r2, 7)}${row(r3, 7)}${row(r4, 7)}<div class="homebar"></div></div>`;
+}
+function portraitToolbar(y, mode = 'kb', dockOpen = false) {
+  const B = (c, w, extra = '') => `<span class="btn ${extra}" style="width:${w}px;height:38px;font-size:14px">${c}</span>`;
+  const g = inner => `<div class="glass cap" style="height:42px;padding:2px">${inner}</div>`;
+  return `<div style="position:absolute;left:${P_PAD}px;right:${P_PAD}px;top:${y}px;display:flex;align-items:center;gap:8px;z-index:4">
+    ${g(B('esc', 50))}
+    ${g(B(I.grid, 42, dockOpen ? 'sel' : ''))}
+    ${g(B('⇧⇥', 40) + B('⌃C', 40) + '<span class="sep"></span>' + B('/', 34) + B('@', 34) + B('⇧↵', 40))}
+    <span style="flex:1"></span>
+    ${g(B('⌃', 34) + B('⌥', 34) + B('⌘', 34, 'on'))}
+    ${g(B(I.kb, 40, mode === 'kb' ? 'sel' : '') + B(I.pad, 40, mode === 'pad' ? 'sel' : ''))}
+    ${g(B(I.more, 38))}
+  </div>`;
+}
+function portraitDesktop() {
+  return `<div class="wall"></div>${menubar('Terminal')}
+    ${terminal(14, 36, PW - 28, 392)}
+    ${browser(14, 440, PW - 28, 214)}`;
+}
+AB.p1 = () => `${portraitDesktop()}<div style="position:absolute;left:470px;top:560px">${cursorSvg}</div>${portraitToolbar(P_TOP - 52)}${portraitKeyboard()}`;
+AB.p2 = () => {
+  const gap = 10, usable = PW - P_PAD * 2 - gap, left = usable / 2.618, ph = PH - P_TOP - 38;
+  return `${portraitDesktop()}<div style="position:absolute;left:300px;top:540px">${cursorSvg}</div>${portraitToolbar(P_TOP - 52, 'pad')}
+    <div class="kb glass sheet" style="height:${PH - P_TOP}px">
+      <div class="pad" style="left:${P_PAD}px;top:14px;width:${left}px;height:${ph}px"><div class="hint"><b>视图</b>两指缩放<br>拖动平移</div>
+        <span class="touch" style="left:${left * .14}px;top:${ph * .12}px"></span><span class="touch" style="left:${left * .68}px;top:${ph * .7}px"></span></div>
+      <div class="pad" style="left:${P_PAD + left + gap}px;top:14px;width:${usable - left}px;height:${ph}px"><div class="hint"><b>指针</b>移动 · 轻点点击<br>两指滚动 · 按住拖拽</div>
+        <span class="touch" style="left:${(usable - left) * .78}px;top:${ph * .66}px"></span></div>
+      <div class="homebar"></div></div>`;
+};
+AB.p3 = () => `${portraitDesktop()}${portraitToolbar(P_TOP - 52, 'kb', true)}${portraitKeyboard({ arrowPressed: true })}
+  <div class="glass cap" style="position:absolute;left:${P_PAD}px;top:${P_TOP - 52 - 60}px;height:52px;padding:0 10px;gap:10px;z-index:5">${apps(36, 8)}</div>
+  <div class="flower glass" style="left:${P_ARROW.x - 75}px;top:${P_ARROW.y - 170}px;z-index:6">
+    <span class="btn" style="grid-area:1/2">↑</span><span class="btn" style="grid-area:2/1">←</span><span class="btn sel" style="grid-area:2/3;width:44px;height:44px;place-self:center">→</span><span class="btn" style="grid-area:3/2">↓</span>
+    <span class="c" style="place-self:center;width:8px;height:8px;border-radius:50%;background:#fff9"></span></div>`;
 
 /* ---------- mount & fit ---------- */
 document.querySelectorAll('.fit').forEach(fit => {
