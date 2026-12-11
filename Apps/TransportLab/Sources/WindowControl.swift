@@ -273,27 +273,42 @@ final class HostDisplayPointer {
                 ?? input.key.flatMap { id in
                     NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { !$0.isTerminated })
                 }
-            guard let targetApp else { return currentState }
-            if targetApp.isHidden { targetApp.unhide() }
-            let axApp = AXUIElementCreateApplication(targetApp.processIdentifier)
-            AXUIElementSetMessagingTimeout(axApp, 0.5)
-            AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
-            _ = targetApp.activate(options: [.activateIgnoringOtherApps])
-            func axWindow(_ attribute: String) -> AXUIElement? {
-                guard let ref = HostWindowControl.attribute(axApp, attribute),
-                      CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
-                return (ref as! AXUIElement)
+            let appURL = targetApp?.bundleURL ?? input.key.flatMap {
+                NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)
             }
-            let windows = HostWindowControl.attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []
-            let targetWindow = axWindow(kAXFocusedWindowAttribute)
-                ?? axWindow(kAXMainWindowAttribute)
-                ?? windows.first(where: { (HostWindowControl.attribute($0, kAXMinimizedAttribute) as? Bool) != true })
-                ?? windows.first
-            if let targetWindow {
-                if (HostWindowControl.attribute(targetWindow, kAXMinimizedAttribute) as? Bool) == true {
-                    AXUIElementSetAttributeValue(targetWindow, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            if targetApp?.isHidden == true { targetApp?.unhide() }
+            if let appURL {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                config.hidesOthers = false
+                _ = try? await NSWorkspace.shared.openApplication(at: appURL, configuration: config)
+            }
+            let resolvedApp = targetApp ?? input.key.flatMap { id in
+                NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { !$0.isTerminated })
+            }
+            if let resolvedApp {
+                if appURL == nil || !resolvedApp.isActive {
+                    _ = resolvedApp.activate()
                 }
-                AXUIElementPerformAction(targetWindow, kAXRaiseAction as CFString)
+                let axApp = AXUIElementCreateApplication(resolvedApp.processIdentifier)
+                AXUIElementSetMessagingTimeout(axApp, 0.5)
+                AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+                func axWindow(_ attribute: String) -> AXUIElement? {
+                    guard let ref = HostWindowControl.attribute(axApp, attribute),
+                          CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
+                    return (ref as! AXUIElement)
+                }
+                let windows = HostWindowControl.attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []
+                let targetWindow = axWindow(kAXFocusedWindowAttribute)
+                    ?? axWindow(kAXMainWindowAttribute)
+                    ?? windows.first(where: { (HostWindowControl.attribute($0, kAXMinimizedAttribute) as? Bool) != true })
+                    ?? windows.first
+                if let targetWindow {
+                    if (HostWindowControl.attribute(targetWindow, kAXMinimizedAttribute) as? Bool) == true {
+                        AXUIElementSetAttributeValue(targetWindow, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+                    }
+                    AXUIElementPerformAction(targetWindow, kAXRaiseAction as CFString)
+                }
             }
             return currentState
         }
