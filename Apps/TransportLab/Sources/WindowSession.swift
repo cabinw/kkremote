@@ -246,7 +246,7 @@ extension MiniPadPreview {
         config.height = grid.rows
         config.colorSpaceName = CGColorSpace.sRGB
         config.pixelFormat = kCVPixelFormatType_32BGRA
-        config.showsCursor = target.displayID != nil
+        config.showsCursor = false
         config.ignoreShadowsSingleWindow = true
         config.ignoreGlobalClipSingleWindow = true
         config.scalesToFit = true

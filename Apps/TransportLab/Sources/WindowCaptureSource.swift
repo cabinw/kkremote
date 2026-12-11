@@ -103,7 +103,7 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
                 config.minimumFrameInterval = .zero
                 config.pixelFormat = self.hdr ? HDRFormat.pixelFormat : kCVPixelFormatType_32BGRA
                 config.queueDepth = Self.diagnosticQueueDepth
-                config.showsCursor = self.displayID != nil; config.showMouseClicks = false
+                config.showsCursor = false; config.showMouseClicks = false
                 config.capturesAudio = false; config.captureMicrophone = false
                 config.ignoreShadowsSingleWindow = true
                 config.ignoreGlobalClipSingleWindow = true
@@ -160,7 +160,7 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
     }
 
     private var desiredDesktopCanvas: CGSize {
-        desktopViewport?.desktopCanvas(native: nativeDesktopCanvas) ?? nativeDesktopCanvas
+        nativeDesktopCanvas
     }
 
     func updateDesktopViewport(_ viewport: WindowViewport?) {

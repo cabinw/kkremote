@@ -8,11 +8,44 @@ import Darwin
 struct MacHostWorkspace: View {
     @ObservedObject var model: LabModel
 
+    private enum StreamQuality: String, CaseIterable, Identifiable {
+        case ultraHD
+        case qhd
+        case hd
+
+        var id: String { rawValue }
+
+        var resolution: String {
+            switch self {
+            case .ultraHD: return "3840×2160"
+            case .qhd: return "2560×1440"
+            case .hd: return "1920×1080"
+            }
+        }
+
+        var megabits: Int {
+            switch self {
+            case .ultraHD: return 50
+            case .qhd: return 35
+            case .hd: return 25
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .ultraHD: return "超清原生（最高 4K · 50 Mbps）"
+            case .qhd: return "高清（2K · 35 Mbps）"
+            case .hd: return "标准（1080p · 25 Mbps）"
+            }
+        }
+    }
+
     @AppStorage("macHost.sharesMainDisplay") private var sharesMainDisplay = true
     @AppStorage("macHost.enablesWindowControl") private var enablesWindowControl = true
     @AppStorage("macHost.enablesWindowLayout") private var enablesWindowLayout = false
     @AppStorage("macHost.sharesWallpaper") private var sharesWallpaper = true
     @AppStorage("macHost.fastResumeRetentionMinutes") private var fastResumeRetentionMinutes = FastResumeProtocol.defaultRetentionMinutes
+    @AppStorage("macHost.streamQuality") private var streamQuality = "ultraHD"
 
     @State private var screenCaptureGranted = CGPreflightScreenCaptureAccess()
     @State private var accessibilityGranted = AXIsProcessTrusted()
@@ -60,6 +93,7 @@ struct MacHostWorkspace: View {
         .onChange(of: enablesWindowLayout) { _, _ in syncModelPreferences() }
         .onChange(of: sharesWallpaper) { _, _ in syncModelPreferences() }
         .onChange(of: fastResumeRetentionMinutes) { _, _ in syncModelPreferences() }
+        .onChange(of: streamQuality) { _, _ in syncModelPreferences() }
     }
 
     private var headerSection: some View {
@@ -238,6 +272,12 @@ struct MacHostWorkspace: View {
                         .padding(.leading, 20)
                 }
                 Toggle("共享当前壁纸用于竖屏融合", isOn: $sharesWallpaper)
+                Picker("画面清晰度", selection: $streamQuality) {
+                    ForEach(StreamQuality.allCases) { option in
+                        Text(option.label).tag(option.rawValue)
+                    }
+                }
+                .disabled(model.running)
                 Picker("快速恢复会话保留时长", selection: $fastResumeRetentionMinutes) {
                     Text("关闭").tag(0)
                     Text("5 分钟").tag(5)
@@ -328,6 +368,9 @@ struct MacHostWorkspace: View {
     }
 
     private func syncModelPreferences() {
+        let quality = StreamQuality(rawValue: streamQuality) ?? .ultraHD
+        model.resolution = quality.resolution
+        model.megabits = quality.megabits
         model.sharesMainDisplay = sharesMainDisplay
         model.enablesWindowControl = enablesWindowControl
         model.enablesWindowLayout = enablesWindowLayout

@@ -12,8 +12,10 @@ struct WindowInput: Codable {
     var focus: String? = nil
     var key: String? = nil
     var modifiers: [String]? = nil
+    var processID: Int32? = nil
+    var windowNumber: UInt32? = nil
     static let dragKinds: Set<String> = ["dragBegin", "dragMove", "dragEnd", "dragCancel"]
-    static let miniPadKinds = dragKinds.union(["systemShortcut"])
+    static let miniPadKinds = dragKinds.union(["systemShortcut", "activateApp"])
     static let specialCodes: [String: UInt16] = [
         "return":36, "escape":53, "backspace":51, "tab":48, "left":123, "right":124, "down":125,
         "up":126, "home":115, "end":119, "deleteForward":117, "pageUp":116, "pageDown":121,
@@ -37,6 +39,7 @@ struct WindowInput: Codable {
             return true
         case "focus", "dragCancel": return true
         case "systemShortcut": return key == "spotlight" || key == "inputSource"
+        case "activateApp": return (processID.map { $0 > 0 } ?? false) || (key.map { !$0.isEmpty && $0.count <= 256 } ?? false)
         case "insertText": return text.map { !$0.isEmpty && $0.utf16.count <= 4000 && !$0.contains("\0") } == true && focus != nil
         case "key":
             let flags = modifiers ?? []
@@ -279,6 +282,42 @@ final class HostDisplayPointer {
         if !WindowInput.dragKinds.contains(input.kind) { drag.cancel() }
         if input.kind == "dragCancel" { drag.cancel(); return state }
         if input.kind == "systemShortcut" { try input.postSystemShortcut(); return state }
+        if input.kind == "activateApp" {
+            let targetApp = input.processID
+                .flatMap { $0 > 0 ? NSRunningApplication(processIdentifier: $0) : nil }
+                .flatMap { $0.isTerminated ? nil : $0 }
+                ?? input.key.flatMap { id in
+                    NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { !$0.isTerminated })
+                }
+            guard let targetApp else { return state }
+            if targetApp.isHidden { targetApp.unhide() }
+            let axApp = AXUIElementCreateApplication(targetApp.processIdentifier)
+            AXUIElementSetMessagingTimeout(axApp, 0.5)
+            AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            _ = targetApp.activate(options: [.activateIgnoringOtherApps])
+            func axWindow(_ attribute: String) -> AXUIElement? {
+                guard let ref = HostWindowControl.attribute(axApp, attribute),
+                      CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
+                return (ref as! AXUIElement)
+            }
+            let windows = HostWindowControl.attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []
+            let targetWindow = axWindow(kAXFocusedWindowAttribute)
+                ?? axWindow(kAXMainWindowAttribute)
+                ?? windows.first(where: { (HostWindowControl.attribute($0, kAXMinimizedAttribute) as? Bool) != true })
+                ?? windows.first
+            if let targetWindow {
+                if (HostWindowControl.attribute(targetWindow, kAXMinimizedAttribute) as? Bool) == true {
+                    AXUIElementSetAttributeValue(targetWindow, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+                }
+                AXUIElementPerformAction(targetWindow, kAXRaiseAction as CFString)
+                clickedWindow = targetWindow
+                keyboardFocus = (targetApp.processIdentifier, targetWindow, UUID().uuidString)
+            } else {
+                clickedWindow = nil
+                keyboardFocus = nil
+            }
+            return state
+        }
         if ["focus", "key", "insertText"].contains(input.kind) {
             let target = try keyboardTarget(in: frame)
             if input.kind == "focus" {

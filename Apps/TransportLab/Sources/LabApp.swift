@@ -103,14 +103,14 @@ struct LabView: View {
                             }
                             #endif
                             Picker("像素尺寸", selection: $model.resolution) {
-                                ForEach(["1280×720", "1920×1080", "2560×1440"], id: \.self) { Text($0) }
+                                ForEach(["1280×720", "1920×1080", "2560×1440", "3840×2160"], id: \.self) { Text($0) }
                             }
                             Picker("帧率", selection: $model.fps) { Text("30 fps").tag(30); Text("60 fps").tag(60) }
                             Picker("测试内容", selection: $model.pattern) {
                                 ForEach(PatternKind.allCases) { Text($0.title).tag($0) }
                             }
                             Picker("视频码率上限", selection: $model.megabits) {
-                                ForEach([8, 20, 25, 45, 80, 120], id: \.self) { Text("\($0) Mbps").tag($0) }
+                                ForEach([8, 20, 25, 45, 50, 80, 120], id: \.self) { Text("\($0) Mbps").tag($0) }
                             }
                             Text("实际码率随内容、编码器和拥塞控制变化。接收端这些设置不改变远端参数。")
                                 .font(.caption).foregroundStyle(.secondary)

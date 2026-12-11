@@ -253,7 +253,7 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
             sender.parameters = parameters
             // Start at a modest estimate for desktop detail. This is not a minimum:
             // congestion control may reduce it immediately.
-            _ = pc.setBweMinBitrateBps(nil, currentBitrateBps: NSNumber(value: min(4, preset.megabits) * 1_000_000),
+            _ = pc.setBweMinBitrateBps(nil, currentBitrateBps: NSNumber(value: min(16, preset.megabits) * 1_000_000),
                 maxBitrateBps: NSNumber(value: preset.megabits * 1_000_000))
             makeSource = { [weak self] hdr in
                 let trace = self?.encoderTelemetry.trace

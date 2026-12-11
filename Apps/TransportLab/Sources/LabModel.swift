@@ -595,7 +595,11 @@ final class LabModel: ObservableObject {
         sendInput(kind: "systemShortcut", key: shortcut)
     }
 
-    @discardableResult func sendInput(kind:String,x:Double? = nil,y:Double? = nil,dx:Double? = nil,dy:Double? = nil,text:String? = nil,key:String? = nil,modifiers:[String]? = nil,id:String = UUID().uuidString) -> Bool {
+    @discardableResult func activateRemoteApp(_ app: RemoteWindow) -> Bool {
+        sendInput(kind: "activateApp", key: app.applicationID, processID: app.processID, windowNumber: app.number)
+    }
+
+    @discardableResult func sendInput(kind:String,x:Double? = nil,y:Double? = nil,dx:Double? = nil,dy:Double? = nil,text:String? = nil,key:String? = nil,modifiers:[String]? = nil,processID:Int32? = nil,windowNumber:UInt32? = nil,id:String = UUID().uuidString) -> Bool {
         guard canControl,let lease=controlLease,let window=selectedRemoteWindow,let media=expectedMediaSession else { return false }
         if WindowInput.miniPadKinds.contains(kind), !miniPadControlSupported { return false }
         if controlError != nil,["insertText","key"].contains(kind) { return false }
@@ -604,7 +608,7 @@ final class LabModel: ObservableObject {
             failInput("输入积压，已暂停键盘，请重新点击窗口");return false
         }
         inputSequence += 1
-        let input=WindowInput(lease:lease,sequence:inputSequence,kind:kind,x:x,y:y,dx:dx,dy:dy,text:text,focus:controlState?.focus ?? "pending",key:key,modifiers:modifiers)
+        let input=WindowInput(lease:lease,sequence:inputSequence,kind:kind,x:x,y:y,dx:dx,dy:dy,text:text,focus:controlState?.focus ?? "pending",key:key,modifiers:modifiers,processID:processID,windowNumber:windowNumber)
         guard input.valid(width:window.widthPoints,height:window.heightPoints) else { failInput("输入内容超出限制，未发送");return false }
         controlError=nil
         WindowMessage(action:"input",requestID:id,windowID:window.id,mediaSession:media,input:input).enqueueInput(in: &queuedInputs)

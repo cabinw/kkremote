@@ -163,6 +163,14 @@ enum SignalTransportTests {
         shortcut.key = "q"
         require(!shortcut.valid(width: 500, height: 300), "system shortcuts are allowlisted")
 
+        let activateInput = WindowInput(lease: "lease", sequence: 4, kind: "activateApp", key: "com.apple.Terminal", processID: 42)
+        require(activateInput.valid(width: 500, height: 300), "activateApp validates with bundle ID or positive processID")
+        let decodedActivate = try JSONDecoder().decode(WindowInput.self, from: JSONEncoder().encode(activateInput))
+        require(decodedActivate.kind == "activateApp" && decodedActivate.key == "com.apple.Terminal" && decodedActivate.processID == 42,
+                "activateApp round-trips through JSON")
+        require(!WindowInput(lease: "lease", sequence: 4, kind: "activateApp").valid(width: 500, height: 300),
+                "empty activateApp without processID or key is rejected")
+
         var queued: [WindowMessage] = []
         func queue(_ kind: String, media: String = "first") {
             let input = WindowInput(lease: "lease", sequence: 1, kind: kind, x: 20, y: 13)
