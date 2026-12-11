@@ -58,6 +58,12 @@ targets:
   KKRemoteLabMac:
     type: application
     platform: macOS
+    info:
+      path: Config/TransportLabMac-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        KKRemoteDefaultPairingCode: $(KKREMOTE_DEFAULT_PAIRING_CODE)
     sources:
       - Apps/TransportLab/Sources
       - Apps/TransportLab/Resources

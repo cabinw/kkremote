@@ -18,6 +18,8 @@ struct MacHostWorkspace: View {
     @State private var accessibilityGranted = AXIsProcessTrusted()
     @State private var endpointHints: [String] = []
     @State private var customPairingKey = ""
+    @State private var showPairingKey = false
+    @State private var didAutoStart = false
     @State private var copiedKey = false
 
     private var macDisplayName: String {
@@ -37,9 +39,17 @@ struct MacHostWorkspace: View {
             .frame(maxWidth: 920)
         }
         .onAppear {
+            if customPairingKey.isEmpty {
+                customPairingKey = Self.bundledDefaultPairingCode() ?? ""
+            }
             syncModelPreferences()
             refreshPermissions()
             endpointHints = MacHostNetworkHint.endpoints()
+            if CommandLine.arguments.contains("--auto-start-host"), !didAutoStart, !model.running {
+                didAutoStart = true
+                syncModelPreferences()
+                startHostFromWorkspace()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermissions()
@@ -150,11 +160,19 @@ struct MacHostWorkspace: View {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("当前配对码").font(.caption).foregroundStyle(.secondary)
-                            Text(model.pairingKey)
-                                .font(.system(.body, design: .monospaced))
-                                .textSelection(.enabled)
+                            if showPairingKey {
+                                Text(model.pairingKey)
+                                    .font(.system(.body, design: .monospaced))
+                                    .textSelection(.enabled)
+                            } else {
+                                Text(model.pairingKey.isEmpty ? "—" : "••••••••")
+                                    .font(.system(.body, design: .monospaced))
+                            }
                         }
                         Spacer()
+                        Button(showPairingKey ? "隐藏" : "显示") {
+                            showPairingKey.toggle()
+                        }
                         Button(copiedKey ? "已复制" : "复制配对码") {
                             copyPairingKey()
                         }
@@ -163,8 +181,16 @@ struct MacHostWorkspace: View {
                     .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 } else {
                     HStack(spacing: 10) {
-                        TextField("可选自定义配对码（留空则自动生成高强度密钥）", text: $customPairingKey)
-                            .textFieldStyle(.roundedBorder)
+                        if showPairingKey {
+                            TextField("可选自定义配对码（留空则自动生成高强度密钥）", text: $customPairingKey)
+                                .textFieldStyle(.roundedBorder)
+                        } else {
+                            SecureField("可选自定义配对码（留空则自动生成高强度密钥）", text: $customPairingKey)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        Button(showPairingKey ? "隐藏" : "显示") {
+                            showPairingKey.toggle()
+                        }
                         Button("生成 6 位码") {
                             customPairingKey = String(format: "%06d", Int.random(in: 100000...999999))
                         }
@@ -316,6 +342,17 @@ struct MacHostWorkspace: View {
     private func refreshPermissions() {
         screenCaptureGranted = CGPreflightScreenCaptureAccess()
         accessibilityGranted = AXIsProcessTrusted()
+    }
+
+    private static func bundledDefaultPairingCode() -> String? {
+        guard let raw = Bundle.main.object(forInfoDictionaryKey: "KKRemoteDefaultPairingCode") as? String else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("$(") else {
+            return nil
+        }
+        return trimmed
     }
 
     private func startHostFromWorkspace() {
