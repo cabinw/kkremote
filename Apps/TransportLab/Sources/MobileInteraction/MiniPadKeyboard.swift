@@ -1,6 +1,33 @@
 #if os(iOS)
+import AudioToolbox
 import SwiftUI
 import UIKit
+
+@MainActor
+final class MiniPadKeyboardFeedback {
+    enum KeyKind { case character, delete, modifier }
+
+    static let shared = MiniPadKeyboardFeedback()
+
+    private let impact = UIImpactFeedbackGenerator(style: .light)
+
+    private init() {
+        impact.prepare()
+    }
+
+    func play(_ kind: KeyKind) {
+        let intensity: CGFloat = kind == .character ? 0.55 : 0.70
+        impact.impactOccurred(intensity: intensity)
+        impact.prepare()
+        let soundID: SystemSoundID
+        switch kind {
+        case .character: soundID = 1123
+        case .delete: soundID = 1155
+        case .modifier: soundID = 1156
+        }
+        AudioServicesPlaySystemSound(soundID)
+    }
+}
 
 private struct MiniPadKeyStyle: ButtonStyle {
     enum Kind {
@@ -16,6 +43,7 @@ private struct MiniPadKeyStyle: ButtonStyle {
     var radius: CGFloat
     var kind: Kind = .standard
     var showsLanguage = false
+    var feedbackKind: MiniPadKeyboardFeedback.KeyKind = .character
 
     func makeBody(configuration: Configuration) -> some View {
         MiniPadKeyCapContent(
@@ -26,6 +54,7 @@ private struct MiniPadKeyStyle: ButtonStyle {
             radius: radius,
             kind: kind,
             showsLanguage: showsLanguage,
+            feedbackKind: feedbackKind,
             isPressed: configuration.isPressed
         )
     }
@@ -39,6 +68,7 @@ private struct MiniPadKeyCapContent: View {
     var radius: CGFloat
     var kind: MiniPadKeyStyle.Kind
     var showsLanguage: Bool
+    var feedbackKind: MiniPadKeyboardFeedback.KeyKind = .character
     var isPressed: Bool
 
     private var gradientColors: [Color] {
@@ -105,6 +135,11 @@ private struct MiniPadKeyCapContent: View {
         }
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
+        .onChange(of: isPressed) { wasPressed, nowPressed in
+            if !wasPressed && nowPressed {
+                MiniPadKeyboardFeedback.shared.play(feedbackKind)
+            }
+        }
     }
 }
 
@@ -129,6 +164,7 @@ private struct MiniPadGlobeKey: View {
             radius: radius,
             kind: .function,
             showsLanguage: false,
+            feedbackKind: .modifier,
             isPressed: isPressed
         )
         .frame(width: width, height: height)
@@ -319,6 +355,7 @@ struct MiniPadFloatingToolbar: View {
         MiniPadGlassContainer(spacing: compact ? 7 : 10) {
             // 1. esc capsule
             Button {
+                MiniPadKeyboardFeedback.shared.play(.modifier)
                 onKey("escape", [])
             } label: {
                 Text("esc")
@@ -392,7 +429,10 @@ struct MiniPadFloatingToolbar: View {
                     width: arrowWidth,
                     height: 40,
                     isCompact: compact,
-                    onSend: { onKey($0.keyName, []) },
+                    onSend: {
+                        MiniPadKeyboardFeedback.shared.play(.modifier)
+                        onKey($0.keyName, [])
+                    },
                     onFlowerChange: onArrowFlowerChange
                 )
             }
@@ -480,7 +520,10 @@ struct MiniPadFloatingToolbar: View {
     }
 
     private func toolbarKey(_ title: String, id: String, label: String, width: CGFloat, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            MiniPadKeyboardFeedback.shared.play(.modifier)
+            action()
+        } label: {
             Text(verbatim: title)
                 .font(.system(size: keyFontSize, weight: .medium))
                 .foregroundStyle(.white)
@@ -496,6 +539,7 @@ struct MiniPadFloatingToolbar: View {
         let state = stickyModifiers.state(for: modifier)
         let active = state != .off
         return Button {
+            MiniPadKeyboardFeedback.shared.play(.modifier)
             onStickyTap(modifier)
         } label: {
             Text(verbatim: title)
@@ -597,6 +641,7 @@ struct MiniPadOuterCompactStrip: View {
     var body: some View {
         HStack(spacing: 6) {
             Button {
+                MiniPadKeyboardFeedback.shared.play(.modifier)
                 onKey("escape", [])
             } label: {
                 Text("esc")
@@ -622,7 +667,10 @@ struct MiniPadOuterCompactStrip: View {
                     width: 30,
                     height: 30,
                     isCompact: true,
-                    onSend: { onKey($0.keyName, []) },
+                    onSend: {
+                        MiniPadKeyboardFeedback.shared.play(.modifier)
+                        onKey($0.keyName, [])
+                    },
                     onFlowerChange: onArrowFlowerChange
                 )
             }
@@ -635,6 +683,7 @@ struct MiniPadOuterCompactStrip: View {
             HStack(spacing: 0) {
                 let cmdActive = stickyModifiers.cmd != .off || stickyModifiers.ctrl != .off || stickyModifiers.opt != .off
                 Button {
+                    MiniPadKeyboardFeedback.shared.play(.modifier)
                     onStickyTap("cmd")
                 } label: {
                     Text(verbatim: "⌘")
@@ -688,7 +737,10 @@ struct MiniPadOuterCompactStrip: View {
     }
 
     private func compactKey(_ title: String, id: String, label: String, width: CGFloat, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            MiniPadKeyboardFeedback.shared.play(.modifier)
+            action()
+        } label: {
             Text(verbatim: title)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.white)
@@ -744,7 +796,8 @@ struct MiniPadKeyboard: View {
                     id: layer == .letters ? "Shift" : "Symbols", size: 21, width: 74.3,
                     x: 18, y: 127.7, sx: sx, sy: sy, scale: scale, kind: .function) { toggleShift() }
                 cap("Delete", icon: "delete.left", id: "Delete", size: 22, width: 74.3,
-                    x: 576.7, y: 127.7, sx: sx, sy: sy, scale: scale, kind: .function) { onKey("backspace", []) }
+                    x: 576.7, y: 127.7, sx: sx, sy: sy, scale: scale, kind: .function,
+                    feedbackKind: .delete) { onKey("backspace", []) }
                 cap(layer == .letters ? "123" : "ABC", id: "Layout", size: 20, width: 81,
                     x: 18, y: 191.3, sx: sx, sy: sy, scale: scale, kind: .function) {
                     layer = layer == .letters ? .numbers : .letters
@@ -774,10 +827,13 @@ struct MiniPadKeyboard: View {
 
     private func cap(_ title: String, icon: String? = nil, id: String, size: CGFloat, width: CGFloat,
                      x: CGFloat, y: CGFloat, sx: CGFloat, sy: CGFloat, scale: CGFloat,
-                     kind: MiniPadKeyStyle.Kind = .standard, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
+                     kind: MiniPadKeyStyle.Kind = .standard,
+                     feedbackKind: MiniPadKeyboardFeedback.KeyKind? = nil,
+                     action: @escaping () -> Void) -> some View {
+        let resolvedFeedback = feedbackKind ?? (kind == .standard ? .character : .modifier)
+        return Button(title, action: action)
             .buttonStyle(MiniPadKeyStyle(icon: icon, title: title, fontSize: size * scale, capHeight: 49.5 * sy,
-                radius: 12 * scale, kind: kind, showsLanguage: id == "Space"))
+                radius: 12 * scale, kind: kind, showsLanguage: id == "Space", feedbackKind: resolvedFeedback))
             .frame(width: width * sx, height: 49.5 * sy)
             .position(x: (x + width / 2) * sx, y: (y + 24.75) * sy)
             .accessibilityLabel(icon == nil && !title.isEmpty ? title : id)
