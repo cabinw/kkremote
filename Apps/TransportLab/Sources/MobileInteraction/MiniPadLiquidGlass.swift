@@ -5,10 +5,14 @@ import UIKit
 extension View {
     @ViewBuilder
     func miniPadGlass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
+        let glassTint = Color(red: 0.11, green: 0.12, blue: 0.16).opacity(0.48)
         if #available(iOS 26, *) {
-            glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+            let style = Glass.regular.tint(glassTint)
+            background(shape.fill(Color(red: 0.09, green: 0.10, blue: 0.14).opacity(0.32)))
+                .glassEffect(interactive ? style.interactive() : style, in: shape)
         } else {
-            background(.ultraThinMaterial, in: shape)
+            background(shape.fill(Color(red: 0.11, green: 0.12, blue: 0.16).opacity(0.62)))
+                .background(.ultraThinMaterial, in: shape)
                 .overlay(shape.stroke(.white.opacity(0.22), lineWidth: 0.5))
         }
     }
@@ -71,33 +75,33 @@ struct MiniPadWallpaperBackground: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color(red: 0.106, green: 0.165, blue: 0.420),
-                    Color(red: 0.231, green: 0.165, blue: 0.561),
-                    Color(red: 0.769, green: 0.341, blue: 0.478)
+                    Color(red: 0.095, green: 0.145, blue: 0.365),
+                    Color(red: 0.195, green: 0.140, blue: 0.480),
+                    Color(red: 0.580, green: 0.255, blue: 0.370)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
             RadialGradient(
-                colors: [Color(red: 1.0, green: 0.541, blue: 0.361).opacity(0.85), .clear],
+                colors: [Color(red: 0.92, green: 0.48, blue: 0.32).opacity(0.65), .clear],
                 center: UnitPoint(x: 0.18, y: 0.82),
                 startRadius: 0,
                 endRadius: 420
             )
             RadialGradient(
-                colors: [Color(red: 0.478, green: 0.361, blue: 1.0).opacity(0.85), .clear],
+                colors: [Color(red: 0.478, green: 0.361, blue: 1.0).opacity(0.75), .clear],
                 center: UnitPoint(x: 0.85, y: 0.18),
                 startRadius: 0,
                 endRadius: 420
             )
             RadialGradient(
-                colors: [Color(red: 0.169, green: 0.424, blue: 1.0).opacity(0.8), .clear],
+                colors: [Color(red: 0.169, green: 0.424, blue: 1.0).opacity(0.70), .clear],
                 center: UnitPoint(x: 0.60, y: 0.70),
                 startRadius: 0,
                 endRadius: 480
             )
             LinearGradient(
-                colors: [.clear, .black.opacity(0.32)],
+                colors: [.clear, .black.opacity(0.38)],
                 startPoint: .center,
                 endPoint: .bottom
             )
