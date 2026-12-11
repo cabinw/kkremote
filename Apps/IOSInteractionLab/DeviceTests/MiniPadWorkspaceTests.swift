@@ -99,8 +99,18 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertLessThan(q.frame.minY, space.frame.minY)
     }
 
+    private func expectFullBleedUpperHalfAndFillState() {
+        let shell = app.frame
+        let gridFrame = grid.frame
+        XCTAssertEqual(gridFrame.minX, shell.minX, accuracy: 1.5)
+        XCTAssertEqual(gridFrame.minY, shell.minY, accuracy: 1.5)
+        XCTAssertEqual(gridFrame.width, shell.width, accuracy: 1.5)
+        XCTAssertEqual(metadata(app.otherElements["viewerState"])["fill"] as? Bool, true)
+    }
+
     private func expectDirectEntrance() {
         XCTAssertTrue(grid.waitForExistence(timeout: 3), "A single connection tap should immediately enter the Ink & Paper surface")
+        expectFullBleedUpperHalfAndFillState()
         let visibleInk = NSPredicate { _, _ in self.hasVisibleInk() }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: visibleInk, object: nil)], timeout: 2),
                        .completed, "The upper screen should already show ink on paper while the handshake is pending")
@@ -254,6 +264,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
         let landscape = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height && self.hasVisibleInk() }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: nil)], timeout: 5),
                        .completed, "The waiting dots should reach all four edges after rotation")
+        expectFullBleedUpperHalfAndFillState()
         let shot = XCUIScreen.main.screenshot()
         let landscapeShot = XCTAttachment(screenshot: shot)
         landscapeShot.name = "Mini Pad landscape"
@@ -413,6 +424,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 35),
                        .completed, "Expected fresh decoded/presented source frames and an active control lease")
         XCTAssertEqual(metadata(state)["displayFailures"] as? Int, 0)
+        XCTAssertEqual(metadata(state)["fill"] as? Bool, true)
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: grid)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 8), .completed,
                        "The grid must reveal the live stream after ready")

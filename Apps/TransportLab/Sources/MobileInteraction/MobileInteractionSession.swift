@@ -46,6 +46,11 @@ final class MobileInteractionSession: ObservableObject {
     func setMiniPadActive(_ active: Bool) {
         guard miniPadActive != active else { return }
         miniPadActive = active
+        if active {
+            fillsViewport = true
+        } else if locksWholeWindow {
+            fillsViewport = false
+        }
         fit()
     }
     private var locksScaling: Bool { (locksWholeWindow && !miniPadActive) || foldSource != nil }
@@ -114,12 +119,16 @@ final class MobileInteractionSession: ObservableObject {
         cancel(); zoom = 1; offset = .zero
         if fillsViewport && foldSource == nil {
             // Start at the window's top-left, keeping row labels and the first column visible.
+            // In Mini Pad, center horizontally and top-align vertically for aspect-fill Mac desktop.
             let size = geometry.contentSize
-            offset = CGSize(width:max(0,(size.width-viewport.width)/2),height:max(0,(size.height-viewport.height)/2))
+            offset = CGSize(
+                width: miniPadActive ? 0 : max(0, (size.width - viewport.width) / 2),
+                height: max(0, (size.height - viewport.height) / 2)
+            )
         }
         pointer = nil; resetToken += 1
     }
-    func setFillsViewport(_ value: Bool) { fillsViewport = locksWholeWindow ? false : value; fit() }
+    func setFillsViewport(_ value: Bool) { fillsViewport = (locksWholeWindow && !miniPadActive) ? false : value; fit() }
     func zoomIn() { guard !locksScaling else { return }; cancel(); zoom = min(4, zoom + 0.5); resetToken += 1 }
     func toggleMode() {
         cancel(); relative.toggle(); pointer = nil; resetToken += 1

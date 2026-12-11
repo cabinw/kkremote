@@ -21,10 +21,10 @@ struct MiniPadLiquidGlassTests {
     static func testGeometryInnerPortrait669x951() {
         let m = MiniPadLayoutMetrics(screenSize: CGSize(width: 669, height: 951), safeTop: 30, safeBottom: 0, isOuterDisplay: false)
         check(m.form == .innerPortrait, "Expected innerPortrait")
-        checkClose(m.margin, 10, "margin")
+        checkClose(m.margin, 0, "margin")
         checkClose(m.nativeScale, 669.0 / 720.0, accuracy: 0.0001, "nativeScale")
-        checkClose(m.panelCornerRadius, 34, "panelCornerRadius")
-        checkRect(m.panelRect, CGRect(x: 10, y: 623, width: 649, height: 318), "panelRect")
+        checkClose(m.panelCornerRadius, 26, "panelCornerRadius")
+        checkRect(m.panelRect, CGRect(x: 0, y: 623, width: 669, height: 328), "panelRect")
         checkClose(m.panelRect.minY, 623, "panelRect.minY")
         checkClose(m.rowsRect.minX, 0, "rowsRect.minX")
         checkClose(m.rowsRect.minY, 637, "rowsRect.minY")
@@ -40,11 +40,11 @@ struct MiniPadLiquidGlassTests {
         checkClose(m.dockBandRect.minX, 10, "dockBandRect.minX")
         checkClose(m.dockBandRect.minY, m.rowsRect.maxY + 6, "dockBandRect.minY")
         checkClose(m.dockBandRect.width, 649, "dockBandRect.width")
-        checkClose(m.dockBandRect.maxY, 941, "dockBandRect.maxY")
-        checkRect(m.windowRectExpanded, CGRect(x: 10, y: 34, width: 649, height: 525), "windowRectExpanded")
-        checkClose(m.windowRectExpanded.height, 525, "windowRectExpanded.height")
-        check(m.windowRectExpanded.maxY <= m.toolbarRect.minY - 8, "windowRectExpanded isolated above toolbarRect")
-        checkRect(m.windowRectCollapsed, CGRect(x: 10, y: 34, width: 649, height: 843), "windowRectCollapsed")
+        checkClose(m.dockBandRect.maxY, 943, "dockBandRect.maxY")
+        checkRect(m.windowRectExpanded, CGRect(x: 0, y: 0, width: 669, height: 623), "windowRectExpanded")
+        checkClose(m.windowRectExpanded.height, 623, "windowRectExpanded.height")
+        check(m.windowRectExpanded.maxY == m.panelRect.minY, "windowRectExpanded meets panelRect top")
+        checkRect(m.windowRectCollapsed, CGRect(x: 0, y: 0, width: 669, height: 951), "windowRectCollapsed")
         check(m.windowRect(collapsed: false) == m.windowRectExpanded, "windowRect(collapsed: false)")
         check(m.windowRect(collapsed: true) == m.windowRectCollapsed, "windowRect(collapsed: true)")
     }
@@ -52,16 +52,20 @@ struct MiniPadLiquidGlassTests {
     static func testGeometryInnerPortrait744x1133() {
         let m = MiniPadLayoutMetrics(screenSize: CGSize(width: 744, height: 1133), safeTop: 24, safeBottom: 0, isOuterDisplay: false)
         check(m.form == .innerPortrait, "Expected innerPortrait for iPad mini")
-        checkRect(m.panelRect, CGRect(x: 10, y: 771, width: 724, height: 352), "iPad mini panelRect")
+        checkClose(m.margin, 0, "iPad mini margin")
+        checkClose(m.panelCornerRadius, 26, "iPad mini panelCornerRadius")
+        checkRect(m.panelRect, CGRect(x: 0, y: 771, width: 744, height: 362), "iPad mini panelRect")
         check(m.stripRect == .zero, "iPad mini stripRect must be .zero")
         checkRect(m.toolbarRect, CGRect(x: 10, y: 717, width: 724, height: 44), "iPad mini toolbarRect")
         check(m.toolbarRect.maxY <= m.panelRect.minY - 8, "iPad mini toolbarRect isolated above panelRect")
         checkClose(m.rowsRect.minY, 785, "iPad mini rowsRect.minY")
         checkClose(m.rowsRect.width, 744, "iPad mini rowsRect.width")
-        checkClose(m.dockBandRect.maxY, 1123, "iPad mini dockBandRect.maxY")
-        checkRect(m.windowRectExpanded, CGRect(x: 10, y: 28, width: 724, height: 679), "iPad mini windowRectExpanded")
-        check(m.windowRectExpanded.maxY <= m.toolbarRect.minY - 8, "iPad mini windowRectExpanded isolated above toolbarRect")
-        checkRect(m.windowRectCollapsed, CGRect(x: 10, y: 28, width: 724, height: 1031), "iPad mini windowRectCollapsed")
+        checkClose(m.dockBandRect.minX, 10, "iPad mini dockBandRect.minX")
+        checkClose(m.dockBandRect.width, 724, "iPad mini dockBandRect.width")
+        checkClose(m.dockBandRect.maxY, 1125, "iPad mini dockBandRect.maxY")
+        checkRect(m.windowRectExpanded, CGRect(x: 0, y: 0, width: 744, height: 771), "iPad mini windowRectExpanded")
+        check(m.windowRectExpanded.maxY == m.panelRect.minY, "iPad mini windowRectExpanded meets panelRect top")
+        checkRect(m.windowRectCollapsed, CGRect(x: 0, y: 0, width: 744, height: 1133), "iPad mini windowRectCollapsed")
     }
 
     static func testGeometryInnerLandscape951x669() {
@@ -90,13 +94,15 @@ struct MiniPadLiquidGlassTests {
         check(m.toolbarRect.maxY <= m.panelRect.minY - 8, "outer toolbarRect lifted 8 pt above panelRect")
         checkRect(m.rowsRect, CGRect(x: 0, y: 409, width: 420, height: 185), "outer rowsRect")
         checkRect(m.trackpadRect, CGRect(x: 12, y: 409, width: 396, height: 185), "outer trackpadRect")
-        checkRect(m.windowRectExpanded, CGRect(x: 0, y: 0, width: 420, height: 351), "outer windowRectExpanded")
+        checkRect(m.windowRectExpanded, CGRect(x: 0, y: 0, width: 420, height: 397), "outer windowRectExpanded")
         checkRect(m.windowRectCollapsed, CGRect(x: 0, y: 0, width: 420, height: 612), "outer windowRectCollapsed")
 
         let landscapeOuter = MiniPadLayoutMetrics(screenSize: CGSize(width: 612, height: 420), safeTop: 0, safeBottom: 0, isOuterDisplay: true)
         check(landscapeOuter.form == .outerLandscape, "Expected outerLandscape")
         check(landscapeOuter.stripRect == .zero, "outerLandscape stripRect must be .zero")
         check(landscapeOuter.toolbarRect.maxY <= landscapeOuter.panelRect.minY - 8, "outerLandscape toolbarRect lifted 8 pt above panelRect")
+        checkRect(landscapeOuter.windowRectExpanded, CGRect(x: 0, y: 0, width: 612, height: landscapeOuter.panelRect.minY), "outerLandscape windowRectExpanded")
+        checkRect(landscapeOuter.windowRectCollapsed, CGRect(x: 0, y: 0, width: 612, height: 420), "outerLandscape windowRectCollapsed")
     }
 
     static func testArrowWheelMath() {

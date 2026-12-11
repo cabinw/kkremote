@@ -109,8 +109,12 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private var canPan: Bool {
-        viewport.zoom > 1 && model.running && !model.windowBusy && model.track != nil
-            && model.sample.framesDecoded > 0 && viewport.geometry.isValid
+        let g = viewport.geometry
+        guard model.running, !model.windowBusy, model.track != nil,
+              model.sample.framesDecoded > 0, g.isValid else { return false }
+        return viewport.zoom > 1
+            || g.contentSize.width > g.viewport.width + 0.5
+            || g.contentSize.height > g.viewport.height + 0.5
     }
 
     private var sourceID: String { model.selectedRemoteWindow?.id ?? "" }
@@ -146,13 +150,7 @@ struct MiniPadWorkspace<Video: View>: View {
                 // Layer 2: Window / Desktop Stream
                 windowLayer(metrics: metrics, winRect: winRect)
                     .frame(width: winRect.width, height: winRect.height)
-                    .clipShape(RoundedRectangle(cornerRadius: metrics.form == .innerPortrait ? 16 : 0, style: .continuous))
-                    .shadow(
-                        color: metrics.form == .innerPortrait ? .black.opacity(0.50) : .clear,
-                        radius: metrics.form == .innerPortrait ? 25 : 0,
-                        x: 0,
-                        y: metrics.form == .innerPortrait ? 20 : 0
-                    )
+                    .clipped()
                     .offset(x: winRect.minX, y: winRect.minY)
                     .animation(
                         reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.3),
@@ -211,6 +209,9 @@ struct MiniPadWorkspace<Video: View>: View {
             }
             .onChange(of: showingSession) { _, active in
                 if active {
+                    if !viewport.fillsViewport {
+                        viewport.setFillsViewport(true)
+                    }
                     model.updateWindowViewport(winRect.size, displayScale: Double(displayScale))
                 }
             }
@@ -220,7 +221,7 @@ struct MiniPadWorkspace<Video: View>: View {
         }
         .ignoresSafeArea(.container, edges: .all)
         .ignoresSafeArea(.keyboard)
-        .statusBarHidden(currentForm != .innerPortrait)
+        .statusBarHidden(true)
         .sheet(item: $draft) { item in
             MiniPadDraftSheet(dictation: item.dictation) { value in
                 guard controllable, lease == item.lease, sourceID == item.source else { return }
@@ -228,6 +229,9 @@ struct MiniPadWorkspace<Video: View>: View {
             }
         }
         .onAppear {
+            if !viewport.fillsViewport {
+                viewport.setFillsViewport(true)
+            }
             if entrance == .inactive, model.running, model.selectedRemoteWindow != nil, !liveSourceReady, !isRecovering {
                 beginEntrance()
                 entrance = .openingSource
@@ -245,7 +249,11 @@ struct MiniPadWorkspace<Video: View>: View {
             }
         }
         .onChange(of: model.running) { _, running in
-            if !running && !isRecovering {
+            if running {
+                if !viewport.fillsViewport {
+                    viewport.setFillsViewport(true)
+                }
+            } else if !isRecovering {
                 entranceID = UUID()
                 entrance = .inactive
                 trackpad = false
@@ -353,8 +361,9 @@ struct MiniPadWorkspace<Video: View>: View {
             if isRecovering && !hasLiveVideoFrame, let resumeSnapshot {
                 Image(uiImage: resumeSnapshot)
                     .resizable()
-                    .scaledToFit()
+                    .scaledToFill()
                     .frame(width: winRect.width, height: winRect.height)
+                    .clipped()
                     .saturation(0.75)
                     .brightness(-0.18)
                     .allowsHitTesting(false)
@@ -432,9 +441,31 @@ struct MiniPadWorkspace<Video: View>: View {
         }
     }
 
+    private func bottomGlassSheet(metrics: MiniPadLayoutMetrics) -> some View {
+        let sheetShape = UnevenRoundedRectangle(
+            topLeadingRadius: metrics.panelCornerRadius,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: metrics.panelCornerRadius,
+            style: .continuous
+        )
+        return sheetShape
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.169, green: 0.180, blue: 0.212).opacity(0.68),
+                        Color(red: 0.090, green: 0.098, blue: 0.122).opacity(0.78)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
+            .miniPadGlass(sheetShape)
+    }
+
     private func innerPortraitPanel(metrics: MiniPadLayoutMetrics) -> some View {
-        let panelShape = RoundedRectangle(cornerRadius: metrics.panelCornerRadius, style: .continuous)
-        return ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topLeading) {
             MiniPadFloatingToolbar(
                 trackpad: trackpad,
                 stickyModifiers: stickyModifiers,
@@ -459,10 +490,7 @@ struct MiniPadWorkspace<Video: View>: View {
             .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
             .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
 
-            panelShape
-                .fill(Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.35))
-                .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
-                .miniPadGlass(panelShape)
+            bottomGlassSheet(metrics: metrics)
                 .offset(x: metrics.panelRect.minX, y: metrics.panelRect.minY)
 
             inputSurface(metrics: metrics)
@@ -475,13 +503,6 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private func innerLandscapeControls(metrics: MiniPadLayoutMetrics) -> some View {
-        let sheetShape = UnevenRoundedRectangle(
-            topLeadingRadius: metrics.panelCornerRadius,
-            bottomLeadingRadius: 0,
-            bottomTrailingRadius: 0,
-            topTrailingRadius: metrics.panelCornerRadius,
-            style: .continuous
-        )
         let catalog = DuoDockCatalog(model.remoteWindows, order: model.remoteDockOrder)
         let dockItems = makeDockItems(from: catalog)
 
@@ -512,19 +533,7 @@ struct MiniPadWorkspace<Video: View>: View {
             .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
             .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
 
-            sheetShape
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.169, green: 0.180, blue: 0.212).opacity(0.68),
-                            Color(red: 0.090, green: 0.098, blue: 0.122).opacity(0.78)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
-                .miniPadGlass(sheetShape)
+            bottomGlassSheet(metrics: metrics)
                 .overlay(alignment: .bottom) {
                     Capsule()
                         .fill(.white.opacity(0.35))
@@ -652,27 +661,8 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private func outerExpandedSheet(metrics: MiniPadLayoutMetrics) -> some View {
-        let sheetShape = UnevenRoundedRectangle(
-            topLeadingRadius: metrics.panelCornerRadius,
-            bottomLeadingRadius: 0,
-            bottomTrailingRadius: 0,
-            topTrailingRadius: metrics.panelCornerRadius,
-            style: .continuous
-        )
-        return ZStack(alignment: .topLeading) {
-            sheetShape
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.169, green: 0.180, blue: 0.212).opacity(0.68),
-                            Color(red: 0.090, green: 0.098, blue: 0.122).opacity(0.78)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
-                .miniPadGlass(sheetShape)
+        ZStack(alignment: .topLeading) {
+            bottomGlassSheet(metrics: metrics)
                 .offset(x: metrics.panelRect.minX, y: metrics.panelRect.minY)
 
             MiniPadOuterCompactStrip(
@@ -1008,6 +998,9 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private func openInitialSession() {
         guard !model.running else { return }
+        if !viewport.fillsViewport {
+            viewport.setFillsViewport(true)
+        }
         beginEntrance()
         connect()
         if model.running {
@@ -1042,21 +1035,7 @@ struct MiniPadWorkspace<Video: View>: View {
         guard model.windowSupported, !model.catalogLoading else { return }
 
         switch currentForm {
-        case .innerPortrait:
-            if let target = model.preferredFrontmostWindow ?? desktop {
-                selectInitialSource(target)
-            } else if !refreshedCatalog {
-                refreshedCatalog = true
-                model.refreshRemoteWindows()
-            }
-        case .innerLandscape:
-            if let desktop {
-                selectInitialSource(desktop)
-            } else if !refreshedCatalog {
-                refreshedCatalog = true
-                model.refreshRemoteWindows()
-            }
-        case .outerPortrait, .outerLandscape:
+        case .innerPortrait, .innerLandscape, .outerPortrait, .outerLandscape:
             if let target = desktop ?? model.preferredFrontmostWindow {
                 selectInitialSource(target)
             } else if !refreshedCatalog {
@@ -1099,27 +1078,11 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private func handleFormTransition(from oldForm: MiniPadDisplayForm, to newForm: MiniPadDisplayForm) {
         guard oldForm != newForm, model.running, model.windowSupported,
-              !model.catalogLoading, !model.windowBusy, !isRecovering, !deferToWindowRestore else { return }
+              !model.catalogLoading, !model.windowBusy, !isRecovering, !deferToWindowRestore,
+              model.selectedRemoteWindow == nil else { return }
 
-        if oldForm == .innerPortrait && newForm == .innerLandscape {
-            if let current = model.selectedRemoteWindow, current.displayID == nil {
-                lastPortraitWindow = current
-                if let desktop {
-                    model.selectRemoteWindow(desktop, wantsMiniPadPreview: true)
-                }
-            }
-        } else if oldForm == .innerLandscape && newForm == .innerPortrait {
-            userChoseDesktopInPortrait = false
-            if model.selectedRemoteWindow?.displayID != nil {
-                if let target = resolvedLastPortraitWindow() ?? model.preferredFrontmostWindow {
-                    model.selectRemoteWindow(target, wantsMiniPadPreview: false)
-                    model.requestWallpaper()
-                }
-            }
-        } else if (newForm == .outerPortrait || newForm == .outerLandscape) && model.selectedRemoteWindow == nil {
-            if let target = desktop ?? model.preferredFrontmostWindow {
-                selectInitialSource(target)
-            }
+        if let target = desktop ?? model.preferredFrontmostWindow {
+            selectInitialSource(target)
         }
     }
 
@@ -1252,7 +1215,7 @@ struct MiniPadWorkspace<Video: View>: View {
             y: min(max(0, pointer.y + delta.y / g.scale), g.source.height - 0.01)
         )
         cursor = next
-        if viewport.zoom > 1 { viewport.reveal(CGRect(origin: next, size: CGSize(width: 1, height: 1))) }
+        if canPan { viewport.reveal(CGRect(origin: next, size: CGSize(width: 1, height: 1))) }
     }
 
     private func click() {
