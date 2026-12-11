@@ -38,10 +38,10 @@ struct MiniPadWorkspace<Video: View>: View {
     @State private var currentForm: MiniPadDisplayForm = .innerPortrait
     @State private var panelCollapsed = false
     @State private var outerCollapsed = true
-    @State private var toolbarExpanded = false
+    @State private var dockExpanded = false
     @State private var trackpad = false
-    @State private var dockAtEnd = false
     @State private var cursor: CGPoint?
+    @AppStorage("miniPadAutoKeyboardOnTextInput") private var autoKeyboardOnTextInput = true
     @State private var refreshedCatalog = false
     @State private var draft: Draft?
     @State private var lastPortraitWindow: RemoteWindow?
@@ -275,7 +275,7 @@ struct MiniPadWorkspace<Video: View>: View {
                 activeDesktopDockKey = nil
                 panelCollapsed = false
                 outerCollapsed = true
-                toolbarExpanded = false
+                dockExpanded = false
             }
         }
         .onChange(of: isRecovering) { _, recovering in
@@ -321,6 +321,10 @@ struct MiniPadWorkspace<Video: View>: View {
             draft = nil
             drainKeyQueueIfReady()
         }
+        .onChange(of: model.textInputActivationID) { _, newValue in
+            guard newValue > 0, autoKeyboardOnTextInput, trackpad, !activeCollapsed else { return }
+            toggleTrackpad(false)
+        }
         .onChange(of: model.canControl) { _, enabled in
             if !enabled {
                 draft = nil
@@ -353,18 +357,7 @@ struct MiniPadWorkspace<Video: View>: View {
                     .environment(\.miniPadFrameRequest, entranceFrameRequest)
                     .overlay(alignment: .topLeading) {
                         if trackpad, let cursor, viewport.geometry.isValid {
-                            let p = viewport.geometry.displayPoint(for: cursor)
-                            ZStack {
-                                Image(systemName: "cursorarrow")
-                                    .font(.system(size: 14.5, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                Image(systemName: "cursorarrow")
-                                    .font(.system(size: 13, weight: .regular))
-                                    .foregroundStyle(.black)
-                            }
-                            .shadow(color: .black.opacity(0.45), radius: 1, y: 0.5)
-                            .position(x: p.x + 4, y: p.y + 5.5)
-                            .allowsHitTesting(false)
+                            cursorOverlay(at: viewport.geometry.displayPoint(for: cursor))
                         }
                     }
                     .allowsHitTesting(entrance == .inactive && !isRecovering)
@@ -390,6 +383,38 @@ struct MiniPadWorkspace<Video: View>: View {
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.1) : .easeOut(duration: 0.35), value: showingEntrance)
+    }
+
+    @ViewBuilder
+    private func cursorOverlay(at p: CGPoint) -> some View {
+        if let shape = model.remoteCursor,
+           let png = model.remoteCursorPNG(for: shape),
+           let uiImage = UIImage(data: png) {
+            let scale: CGFloat = 0.78
+            let w = max(8, CGFloat(shape.widthPoints) * scale)
+            let h = max(8, CGFloat(shape.heightPoints) * scale)
+            let hx = CGFloat(shape.hotSpotX) * scale
+            let hy = CGFloat(shape.hotSpotY) * scale
+            Image(uiImage: uiImage)
+                .interpolation(.high)
+                .resizable()
+                .frame(width: w, height: h)
+                .shadow(color: .black.opacity(0.28), radius: 2, y: 1)
+                .position(x: p.x - hx + w / 2, y: p.y - hy + h / 2)
+                .allowsHitTesting(false)
+        } else {
+            ZStack {
+                Image(systemName: "cursorarrow")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                Image(systemName: "cursorarrow")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(.black)
+            }
+            .shadow(color: .black.opacity(0.45), radius: 1, y: 0.5)
+            .position(x: p.x + 4, y: p.y + 5.5)
+            .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Layer 3: Controls
@@ -473,72 +498,67 @@ struct MiniPadWorkspace<Video: View>: View {
             }
     }
 
-    private var toolbarToggleAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.86)
-    }
-
-    private var toolbarHasActiveState: Bool {
-        trackpad || stickyModifiers.cmd != .off || stickyModifiers.ctrl != .off || stickyModifiers.opt != .off
-    }
-
     @ViewBuilder
-    private func toolbarHandleBar(metrics: MiniPadLayoutMetrics) -> some View {
-        MiniPadToolbarHandleBar(
-            expanded: toolbarExpanded,
-            hasActiveState: toolbarHasActiveState,
-            pillWidth: currentForm == .outerPortrait || currentForm == .outerLandscape ? 84 : 108,
-            pillHeight: 6,
-            onToggle: {
-                withAnimation(toolbarToggleAnimation) {
-                    toolbarExpanded.toggle()
-                }
-            },
-            onSetExpanded: { expanded in
-                withAnimation(toolbarToggleAnimation) {
-                    toolbarExpanded = expanded
+    private func bottomToolbarLayer(metrics: MiniPadLayoutMetrics, compact: Bool, isOuter: Bool) -> some View {
+        let catalog = DuoDockCatalog(model.remoteWindows, order: model.remoteDockOrder)
+        let dockItems = makeDockItems(from: catalog)
+        let toggleDock = {
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.14) : .spring(response: 0.30, dampingFraction: 0.84)) {
+                dockExpanded.toggle()
+            }
+        }
+        let collapsePanel = {
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
+                if isOuter {
+                    outerCollapsed = true
+                } else {
+                    panelCollapsed = true
                 }
             }
-        )
-        .frame(width: metrics.toolbarHandleRect.width, height: metrics.toolbarHandleRect.height)
-        .offset(x: metrics.toolbarHandleRect.minX, y: metrics.toolbarHandleRect.minY)
-    }
-
-    @ViewBuilder
-    private func innerToolbarLayer(
-        metrics: MiniPadLayoutMetrics,
-        showsDockCapsule: Bool,
-        compact: Bool,
-        dockItems: [MiniPadDockItem],
-        onSelectApp: @escaping (MiniPadDockItem) -> Void
-    ) -> some View {
-        if toolbarExpanded {
-            MiniPadFloatingToolbar(
-                trackpad: trackpad,
-                stickyModifiers: stickyModifiers,
-                dockApps: dockItems,
-                showsDockCapsule: showsDockCapsule,
-                compact: compact,
-                defaultArrowDirection: defaultArrowDirection,
-                onKey: key,
-                onStickyTap: handleStickyTap,
-                onStickyLock: handleStickyLock,
-                onSelectApp: onSelectApp,
-                onAllApps: { showingAllApps = true },
-                onToggleTrackpad: toggleTrackpad,
-                onCollapse: {
-                    withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
-                        panelCollapsed = true
-                    }
-                },
-                onMore: { showingSessionPanel = true },
-                onArrowFlowerChange: { arrowFlowerState = $0 }
-            )
-            .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
-            .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
 
-        toolbarHandleBar(metrics: metrics)
+        Group {
+            if isOuter {
+                MiniPadOuterBottomToolbar(
+                    dockExpanded: dockExpanded,
+                    trackpad: trackpad,
+                    stickyModifiers: stickyModifiers,
+                    dockApps: dockItems,
+                    defaultArrowDirection: defaultArrowDirection,
+                    onToggleDock: toggleDock,
+                    onSelectApp: { item in handleDockItemTap(item, catalog: catalog) },
+                    onAllApps: { showingAllApps = true },
+                    onKey: key,
+                    onStickyTap: handleStickyTap,
+                    onStickyLock: handleStickyLock,
+                    onToggleTrackpad: toggleTrackpad,
+                    onCollapse: collapsePanel,
+                    onMore: { showingSessionPanel = true },
+                    onArrowFlowerChange: { arrowFlowerState = $0 }
+                )
+            } else {
+                MiniPadBottomToolbar(
+                    dockExpanded: dockExpanded,
+                    trackpad: trackpad,
+                    stickyModifiers: stickyModifiers,
+                    dockApps: dockItems,
+                    compact: compact,
+                    defaultArrowDirection: defaultArrowDirection,
+                    onToggleDock: toggleDock,
+                    onSelectApp: { item in handleDockItemTap(item, catalog: catalog) },
+                    onAllApps: { showingAllApps = true },
+                    onKey: key,
+                    onStickyTap: handleStickyTap,
+                    onStickyLock: handleStickyLock,
+                    onToggleTrackpad: toggleTrackpad,
+                    onCollapse: collapsePanel,
+                    onMore: { showingSessionPanel = true },
+                    onArrowFlowerChange: { arrowFlowerState = $0 }
+                )
+            }
+        }
+        .frame(width: metrics.dockBandRect.width, height: metrics.dockBandRect.height)
+        .offset(x: metrics.dockBandRect.minX, y: metrics.dockBandRect.minY)
     }
 
     private func innerPortraitPanel(metrics: MiniPadLayoutMetrics) -> some View {
@@ -549,31 +569,18 @@ struct MiniPadWorkspace<Video: View>: View {
             inputSurface(metrics: metrics)
                 .disabled(showingEntrance)
 
-            portraitDockBand(rect: metrics.dockBandRect)
-                .frame(width: metrics.dockBandRect.width, height: metrics.dockBandRect.height)
-                .offset(x: metrics.dockBandRect.minX, y: metrics.dockBandRect.minY)
-
-            innerToolbarLayer(
-                metrics: metrics,
-                showsDockCapsule: false,
-                compact: true,
-                dockItems: [],
-                onSelectApp: { _ in }
-            )
+            bottomToolbarLayer(metrics: metrics, compact: true, isOuter: false)
         }
     }
 
     private func innerLandscapeControls(metrics: MiniPadLayoutMetrics) -> some View {
-        let catalog = DuoDockCatalog(model.remoteWindows, order: model.remoteDockOrder)
-        let dockItems = makeDockItems(from: catalog)
-
-        return ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topLeading) {
             bottomGlassSheet(metrics: metrics)
                 .overlay(alignment: .bottom) {
                     Capsule()
-                        .fill(.white.opacity(0.35))
-                        .frame(width: 134, height: 5)
-                        .padding(.bottom, 8)
+                        .fill(.white.opacity(0.28))
+                        .frame(width: 134, height: 4)
+                        .padding(.bottom, 5)
                         .allowsHitTesting(false)
                 }
                 .offset(x: metrics.panelRect.minX, y: metrics.panelRect.minY)
@@ -581,15 +588,7 @@ struct MiniPadWorkspace<Video: View>: View {
             inputSurface(metrics: metrics)
                 .disabled(showingEntrance)
 
-            innerToolbarLayer(
-                metrics: metrics,
-                showsDockCapsule: true,
-                compact: false,
-                dockItems: dockItems,
-                onSelectApp: { item in
-                    handleDockItemTap(item, catalog: catalog)
-                }
-            )
+            bottomToolbarLayer(metrics: metrics, compact: false, isOuter: false)
         }
     }
 
@@ -713,28 +712,7 @@ struct MiniPadWorkspace<Video: View>: View {
             inputSurface(metrics: metrics)
                 .disabled(showingEntrance)
 
-            if toolbarExpanded {
-                MiniPadOuterCompactStrip(
-                    trackpad: trackpad,
-                    stickyModifiers: stickyModifiers,
-                    defaultArrowDirection: defaultArrowDirection,
-                    onKey: key,
-                    onStickyTap: handleStickyTap,
-                    onStickyLock: handleStickyLock,
-                    onToggleTrackpad: toggleTrackpad,
-                    onCollapse: {
-                        withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
-                            outerCollapsed = true
-                        }
-                    },
-                    onArrowFlowerChange: { arrowFlowerState = $0 }
-                )
-                .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
-                .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
-            toolbarHandleBar(metrics: metrics)
+            bottomToolbarLayer(metrics: metrics, compact: false, isOuter: true)
         }
     }
 
@@ -835,103 +813,6 @@ struct MiniPadWorkspace<Video: View>: View {
             .position(x: screenSize.width / 2, y: screenSize.height - bottomInset - 25)
     }
 
-    private func portraitDockBand(rect: CGRect) -> some View {
-        let catalog = DuoDockCatalog(model.remoteWindows, order: model.remoteDockOrder)
-        let iconSize: CGFloat = 38
-        let spacing: CGFloat = 12
-        let horizontalPadding: CGFloat = 12
-        let allAppsWidth: CGFloat = 38
-        let scrollWidth = max(40, rect.width - horizontalPadding * 2 - allAppsWidth - spacing)
-        let totalAppsWidth = CGFloat(catalog.apps.count) * iconSize + CGFloat(max(0, catalog.apps.count - 1)) * spacing
-        let overflows = totalAppsWidth > scrollWidth
-
-        return HStack(spacing: spacing) {
-            Button {
-                showingAllApps = true
-            } label: {
-                Image(systemName: "square.grid.3x3")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: allAppsWidth, height: iconSize)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.10)))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("全部应用")
-            .accessibilityIdentifier("miniPadAllApps")
-
-            ScrollView(.horizontal) {
-                HStack(spacing: spacing) {
-                    let selectedKey = isDesktopMode
-                        ? (activeDesktopDockKey ?? model.preferredFrontmostWindow?.dockKey)
-                        : model.selectedRemoteWindow?.dockKey
-                    ForEach(catalog.apps, id: \.dockKey) { app in
-                        let windows = catalog.windows[app.dockKey] ?? [app]
-                        let isSelected = selectedKey == app.dockKey
-                        if isDesktopMode {
-                            Button {
-                                activateDockApp(app)
-                            } label: {
-                                portraitDockIcon(app, size: iconSize, selected: isSelected)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(app.application)
-                            .accessibilityIdentifier("miniPadDockApp-\(app.dockKey)")
-                        } else if windows.count > 1 {
-                            Menu {
-                                ForEach(windows) { window in
-                                    Button(window.title.isEmpty ? window.application : window.title) {
-                                        selectSource(window)
-                                    }
-                                }
-                            } label: {
-                                portraitDockIcon(app, size: iconSize, selected: isSelected)
-                            }
-                            .accessibilityLabel(app.application)
-                            .accessibilityIdentifier("miniPadDockApp-\(app.dockKey)")
-                        } else {
-                            Button {
-                                selectSource(app)
-                            } label: {
-                                portraitDockIcon(app, size: iconSize, selected: isSelected)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(app.application)
-                            .accessibilityIdentifier("miniPadDockApp-\(app.dockKey)")
-                        }
-                    }
-                }
-                .padding(.vertical, 8)
-                .padding(.trailing, overflows && !dockAtEnd ? 16 : 0)
-                .frame(minWidth: scrollWidth, alignment: .center)
-            }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.x > 0.5 && geometry.visibleRect.maxX >= geometry.contentSize.width - 1
-            } action: { _, atEnd in
-                dockAtEnd = atEnd
-            }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .scrollIndicators(.hidden)
-            .disabled(showingEntrance || model.catalogLoading || model.windowBusy)
-            .accessibilityIdentifier("miniPadDockApps")
-        }
-        .padding(.horizontal, horizontalPadding)
-    }
-
-    private func portraitDockIcon(_ app: RemoteWindow, size: CGFloat, selected: Bool) -> some View {
-        DockIcon(data: model.remoteAppIcons[app.dockKey], name: app.application)
-            .equatable()
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(alignment: .bottom) {
-                Circle()
-                    .fill(selected ? .white : .clear)
-                    .frame(width: 4, height: 4)
-                    .offset(y: 6)
-            }
-            .contentShape(Rectangle())
-    }
-
     // MARK: - Layer 4: Overlays
 
     @ViewBuilder
@@ -965,10 +846,9 @@ struct MiniPadWorkspace<Video: View>: View {
         }
 
         if queuedKeyCount > 0 {
-            let expandedTop = toolbarExpanded ? metrics.toolbarRect.minY : metrics.toolbarHandleRect.minY
             let anchorY = activeCollapsed
                 ? (metrics.screenSize.height - max(14, safeBottom) - 74)
-                : (expandedTop - 24)
+                : (metrics.panelRect.minY - 24)
             MiniPadQueuedKeysPill(count: queuedKeyCount)
                 .position(x: metrics.screenSize.width / 2, y: max(80, anchorY))
                 .allowsHitTesting(false)
@@ -1223,6 +1103,9 @@ struct MiniPadWorkspace<Video: View>: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
             trackpad = enabled
         }
+        if enabled, model.canControl, viewport.geometry.isValid {
+            model.queuePointerHover(point: pointer)
+        }
     }
 
     private func handleStickyTap(_ modifier: String) {
@@ -1294,6 +1177,7 @@ struct MiniPadWorkspace<Video: View>: View {
             y: min(max(0, pointer.y + delta.y / g.scale), g.source.height - 0.01)
         )
         cursor = next
+        model.queuePointerHover(point: next)
         if canPan { viewport.reveal(CGRect(origin: next, size: CGSize(width: 1, height: 1))) }
     }
 
@@ -1325,6 +1209,9 @@ struct MiniPadWorkspace<Video: View>: View {
         if model.canControl, applied != .zero, let pointerOnScreen {
             let center = CGPoint(x: current.viewport.width / 2, y: current.viewport.height / 2)
             cursor = current.sourcePoint(at: pointerOnScreen) ?? current.sourcePoint(at: center)
+            if let pt = cursor {
+                model.queuePointerHover(point: pt)
+            }
         }
         return applied
     }

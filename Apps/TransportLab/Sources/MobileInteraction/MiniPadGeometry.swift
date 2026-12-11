@@ -21,8 +21,6 @@ struct MiniPadLayoutMetrics: Equatable {
     let trackpadRect: CGRect
     let dockBandRect: CGRect
     let toolbarRect: CGRect
-    // Temporary Wave 1 shim so MiniPadWorkspace compiles until Wave 2 removes handle usage.
-    var toolbarHandleRect: CGRect { .zero }
     let windowRectExpanded: CGRect
     let windowRectCollapsed: CGRect
     let keyHeight: CGFloat

@@ -49,6 +49,7 @@ struct IOSLabView: View {
     @State private var hasHinge = false
     @AppStorage("viewerMiniPadLayout") private var preferMiniPad = false
     @AppStorage("miniPadFastResume") private var miniPadFastResume = true
+    @AppStorage("miniPadAutoKeyboardOnTextInput") private var miniPadAutoKeyboardOnTextInput = true
     @AppStorage("miniPadDefaultArrow") private var miniPadDefaultArrowRaw = MiniPadArrowDirection.right.rawValue
     @AppStorage("miniPadGlassConnectionEffect") private var miniPadGlassConnectionEffect = false
     @State private var hingeFullyOpen = false
@@ -789,6 +790,7 @@ struct IOSLabView: View {
             }
             Section {
                 Toggle("Fast Resume", isOn: $miniPadFastResume)
+                Toggle("点击输入框自动切回键盘", isOn: $miniPadAutoKeyboardOnTextInput)
                 Picker("Default Arrow Direction", selection: $miniPadDefaultArrowRaw) {
                     ForEach(MiniPadArrowDirection.allCases, id: \.rawValue) { direction in
                         Text("\(direction.symbol) \(direction.rawValue.capitalized)").tag(direction.rawValue)
