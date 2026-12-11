@@ -16,12 +16,17 @@ struct LabApp: App {
             #if os(iOS)
             IOSLabView(model: model)
             #else
-            LabView(model: model)
-                .onChange(of: scenePhase) { _, phase in
-                    #if os(iOS)
-                    if phase == .background { model.stop() }
-                    #endif
-                }
+            TabView {
+                MacHostWorkspace(model: model)
+                    .tabItem { Label("Duo / Mini Pad 主机", systemImage: "macbook.and.iphone") }
+                LabView(model: model)
+                    .tabItem { Label("传输实验室", systemImage: "waveform.path.ecg") }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                #if os(iOS)
+                if phase == .background { model.stop() }
+                #endif
+            }
             #endif
         }
     }

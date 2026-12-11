@@ -14,7 +14,7 @@ enum LabCLI {
         var terminationSource: DispatchSourceSignal?
         do {
             let args = Array(CommandLine.arguments.dropFirst())
-            let known: Set<String> = ["--lab-role", "--route", "--host", "--port", "--media-port", "--key-file", "--duration", "--resolution", "--fps", "--mbps", "--pattern", "--report", "--host-report", "--pacing", "--playout", "--receive-depth", "--capture-depth", "--bridge-transport", "--window-id", "--frame-preview", "--window-cycle", "--frame-trace-dir", "--hevc-keyframe-seconds", "--simulate-outage-ms", "--diagnostic-impairment", "--report-history-limit"]
+            let known: Set<String> = ["--lab-role", "--route", "--host", "--port", "--media-port", "--key-file", "--duration", "--resolution", "--fps", "--mbps", "--pattern", "--report", "--host-report", "--pacing", "--playout", "--receive-depth", "--capture-depth", "--bridge-transport", "--window-id", "--frame-preview", "--window-cycle", "--frame-trace-dir", "--hevc-keyframe-seconds", "--simulate-outage-ms", "--diagnostic-impairment", "--report-history-limit", "--fast-resume-minutes"]
             let qualityOptions: Set<String> = ["--hevc-max-qp", "--native-workspace-display-id"]
             var flags = Set<String>()
             var options: [String: String] = [:], i = 0
@@ -47,6 +47,18 @@ enum LabCLI {
             model.enablesWindowLayout = flags.contains("--mobile-window-layout")
             model.sharesMainDisplay = flags.contains("--share-main-display")
             model.enablesWindowControl = flags.contains("--mobile-window-control")
+            if let rawFastResume = options["--fast-resume-minutes"] {
+                guard let minutes = Int(rawFastResume), (0...120).contains(minutes) else {
+                    throw LabError.message("fast-resume-minutes 仅支持 0–120")
+                }
+                model.fastResumeRetentionMinutes = minutes
+                model.suspendsToStandbyOnDisconnect = minutes > 0
+            } else if persistentHost {
+                model.fastResumeRetentionMinutes = FastResumeProtocol.defaultRetentionMinutes
+                model.suspendsToStandbyOnDisconnect = false
+            } else {
+                model.fastResumeRetentionMinutes = 0
+            }
             model.hdr = flags.contains("--hdr")
             if let value=options["--native-workspace-display-id"] {
                 guard let id=UInt32(value),id>0,model.enablesWindowLayout,

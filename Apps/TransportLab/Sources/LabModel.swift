@@ -115,6 +115,31 @@ final class LabModel: ObservableObject {
     var sharesMainDisplay = false
     var requestsMainDisplay = false
     var enablesWindowControl = false
+    var sharesWallpaper = true
+    var fastResumeRetentionMinutes: Int = 0
+    var suspendsToStandbyOnDisconnect: Bool = true
+    @Published private(set) var wallpaperJPEG: Data?
+    @Published private(set) var wallpaperSupported = false
+    @Published private(set) var remoteHostDisplayName: String?
+    @Published private(set) var hostWallpaperStatus = "等待连接"
+    @Published private(set) var fastResumeSupported = false
+    @Published private(set) var fastResumeTTLSeconds = HostResumeSessionStore.defaultTTLSeconds
+    @Published private(set) var isFastResuming = false
+    @Published private(set) var hasActiveClientConnection = false
+    @Published private(set) var fastResumeStandbyExpiresAt: Date?
+    @Published private(set) var fastResumeStandbyWindowName: String?
+    private let wallpaperAssembler = WallpaperChunkAssembler()
+    private let resumeStore = HostResumeSessionStore()
+    private var hostResumeToken: String?
+    private var clientResumeToken: String?
+    private var pendingResumeRequestID: String?
+    private var resumeTimeout: DispatchWorkItem?
+    private var resumeGraceWork: DispatchWorkItem?
+    private var resumeExpiryWork: DispatchWorkItem?
+    private var explicitDisconnectInProgress = false
+    private var lastHostCatalog: [RemoteWindow] = []
+    private var lastHostIcons: [String: Data] = [:]
+    private var lastHostDockOrder: [String] = []
     @Published private(set) var windowControlSupported = false
     @Published private(set) var controlLease: String?
     @Published private(set) var controlState: WindowControlState?
@@ -151,11 +176,26 @@ final class LabModel: ObservableObject {
     @Published private(set) var windowStatus = "连接后可查看远端窗口"
     #if os(macOS)
     private let windowCatalog = HostWindowCatalog()
+    private let wallpaperProvider = HostWallpaperProvider()
+    private var wallpaperPushTask: Task<Void, Never>?
+    private var sentWallpaperForSession: String?
+    private lazy var localHostDisplayName: String = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
     private var previewCapture: Task<Void, Never>?
     private var dockCatalogMonitor: Task<Void, Never>?
     private var displayPointer: HostDisplayPointer?
     private var hostControl: HostWindowControl?
     #endif
+
+    var preferredFrontmostWindow: RemoteWindow? {
+        let appWindows = remoteWindows.filter { $0.displayID == nil }
+        if let front = appWindows.first(where: { $0.frontmost == true }) {
+            return front
+        }
+        if let lowestZ = appWindows.filter({ $0.zOrder != nil }).min(by: { ($0.zOrder ?? Int.max) < ($1.zOrder ?? Int.max) }) {
+            return lowestZ
+        }
+        return appWindows.first
+    }
     var decodedFrames: Int { engine?.frameCounter.received ?? 0 }
     var keepDecodedPreview = false
     #if os(macOS)
@@ -173,7 +213,123 @@ final class LabModel: ObservableObject {
     func startHost(pairingKey: String? = nil) { start(isHost: true, hostKey: pairingKey) }
     func connect() { start(isHost: false) }
 
-    private func start(isHost: Bool, hostKey: String? = nil) {
+    func requestWallpaper() {
+        guard running, mode != "host", windowSupported, wallpaperSupported, !windowSession.isEmpty else { return }
+        sendWindow(WindowMessage(action: "wallpaper", requestID: UUID().uuidString))
+    }
+
+    func suspendForFastResume() -> FastResumeTicket? {
+        guard running, mode != "host", fastResumeSupported,
+              !windowSession.isEmpty, let resumeToken = clientResumeToken, !resumeToken.isEmpty else {
+            return nil
+        }
+        let ticket = FastResumeTicket(
+            host: connectedHost.isEmpty ? host : connectedHost,
+            port: port,
+            mediaPort: mediaPort,
+            pairingKey: pairingKey,
+            mediaRoute: activeRoute,
+            bridgeTransport: activeBridgeTransport,
+            networkLabel: connectedNetworkLabel.isEmpty ? networkLabel : connectedNetworkLabel,
+            windowSession: windowSession,
+            resumeToken: resumeToken,
+            selectedWindow: selectedRemoteWindow,
+            hostDisplayName: remoteHostDisplayName,
+            ttlSeconds: fastResumeTTLSeconds,
+            suspendedAt: Date()
+        )
+        let retiringSignal = signal
+        let session = windowSession
+        let windowID = selectedRemoteWindow?.id
+        let media = expectedMediaSession
+        signal = nil
+        stop()
+        if let retiringSignal {
+            retiringSignal.send(SignalMessage(
+                type: "window",
+                session: session,
+                window: WindowMessage(
+                    action: "suspend",
+                    requestID: UUID().uuidString,
+                    windowID: windowID,
+                    mediaSession: media,
+                    resumeToken: resumeToken
+                )
+            )) {
+                retiringSignal.stop()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                retiringSignal.stop()
+            }
+        }
+        return ticket
+    }
+
+    func fastResume(with ticket: FastResumeTicket, viewport: WindowViewport?) {
+        let savedWallpaper = wallpaperJPEG
+        host = ticket.host
+        port = ticket.port
+        mediaPort = ticket.mediaPort
+        pairingKey = ticket.pairingKey
+        mediaRoute = ticket.resolvedMediaRoute
+        bridgeTransport = ticket.resolvedBridgeTransport
+        networkLabel = ticket.networkLabel
+        if ticket.isExpired() {
+            connect()
+            wallpaperJPEG = savedWallpaper
+            remoteHostDisplayName = ticket.hostDisplayName
+            return
+        }
+        start(isHost: false, resumeTicket: ticket, resumeViewport: viewport, preservedWallpaper: savedWallpaper)
+    }
+
+    func disconnectGracefully() {
+        guard running, mode != "host", !windowSession.isEmpty, let retiringSignal = signal else {
+            stop()
+            return
+        }
+        let session = windowSession
+        let windowID = selectedRemoteWindow?.id
+        let media = expectedMediaSession
+        signal = nil
+        stop()
+        retiringSignal.send(SignalMessage(
+            type: "window",
+            session: session,
+            window: WindowMessage(
+                action: "disconnect",
+                requestID: UUID().uuidString,
+                windowID: windowID,
+                mediaSession: media
+            )
+        )) {
+            retiringSignal.stop()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            retiringSignal.stop()
+        }
+    }
+
+    func clearFastResumeSession() {
+        resumeGraceWork?.cancel()
+        resumeGraceWork = nil
+        resumeExpiryWork?.cancel()
+        resumeExpiryWork = nil
+        resumeStore.clear()
+        fastResumeStandbyExpiresAt = nil
+        fastResumeStandbyWindowName = nil
+        if mode == "host", running, !hasActiveClientConnection {
+            status = "等待连接"
+        }
+    }
+
+    private func start(
+        isHost: Bool,
+        hostKey: String? = nil,
+        resumeTicket: FastResumeTicket? = nil,
+        resumeViewport: WindowViewport? = nil,
+        preservedWallpaper: Data? = nil
+    ) {
         stop(); error = nil; samples.removeAll(); sample = LabSample(); exportedReport = nil
         lastSampleAt = nil
         connectedHost = host; connectedNetworkLabel = networkLabel
@@ -181,22 +337,64 @@ final class LabModel: ObservableObject {
         guard let mediaPortNumber = UInt16(mediaPort), mediaPortNumber > 0 else { error = "媒体端口应为 1–65535"; return }
         activePreset = preset; activeRoute = mediaRoute
         activeBridgeTransport = bridgeTransport; activeReceiveDepth = bridgeReceiveDepth
-        activeHDR = hdr; windowSession = isHost ? UUID().uuidString : ""
+        activeHDR = hdr
+        if let resumeTicket {
+            windowSession = resumeTicket.windowSession
+            clientResumeToken = resumeTicket.resumeToken
+            remoteHostDisplayName = resumeTicket.hostDisplayName
+            fastResumeTTLSeconds = resumeTicket.ttlSeconds
+            wallpaperJPEG = preservedWallpaper
+            isFastResuming = true
+            if let resumeViewport, resumeViewport.isValid {
+                desiredWindowViewport = resumeViewport
+            }
+        } else {
+            windowSession = isHost ? UUID().uuidString : ""
+            if isHost && fastResumeRetentionMinutes > 0 {
+                hostResumeToken = try? HostResumeSessionStore.generateToken()
+            }
+        }
         activeVideoSource = isHost ? (captureWindowID == nil ? "synthetic" : "window") : "remote"
         mode = isHost ? "host" : "viewer"
         let token = UUID(); generation = token
         do {
             if isHost { pairingKey = try hostKey ?? SignalTransport.newPairingKey() }
             let signal = SignalTransport()
+            if isHost {
+                signal.keepListenerAlive = fastResumeRetentionMinutes > 0 && suspendsToStandbyOnDisconnect
+                signal.onClientDisconnected = { [weak self] reason in
+                    guard let self, self.generation == token else { return }
+                    self.handleHostClientDisconnected(reason: reason)
+                }
+            }
             self.signal = signal
-            try makeEngine(isHost: isHost)
+            if resumeTicket == nil {
+                try makeEngine(isHost: isHost)
+            }
             signal.onMessage = { [weak self] message in
                 guard let self, self.generation == token else { return }
                 self.receiveSignal(message)
             }
             signal.onReady = { [weak self] in
                 guard let self, self.generation == token else { return }
-                if isHost { self.engine?.startOffer() }
+                if let resumeTicket {
+                    let requestID = UUID().uuidString
+                    self.pendingResumeRequestID = requestID
+                    self.signal?.send(FastResumeProtocol.makeResumeSignal(
+                        ticket: resumeTicket,
+                        requestID: requestID,
+                        viewport: resumeViewport
+                    ))
+                    self.armResumeTimeout(token: token)
+                } else if isHost {
+                    self.hasActiveClientConnection = true
+                    self.explicitDisconnectInProgress = false
+                    if self.resumeStore.activeEntry() != nil {
+                        self.scheduleResumeGraceOffer(token: token)
+                    } else {
+                        self.engine?.startOffer()
+                    }
+                }
             }
             signal.onStatus = { [weak self] value in
                 guard let self, self.generation == token else { return }; self.status = value
@@ -207,7 +405,7 @@ final class LabModel: ObservableObject {
             }
             if isHost { try signal.listen(key: pairingKey, port: portNumber) }
             else { try signal.connect(host: host, key: pairingKey, port: portNumber) }
-            running = true; status = isHost ? "正在启动测试源" : "连接配对信令…"
+            running = true; status = isHost ? "正在启动测试源" : (resumeTicket != nil ? "正在快速恢复连接…" : "连接配对信令…")
             if !isHost, let diagnosticDuration {
                 diagnosticStopTimer = Timer.scheduledTimer(withTimeInterval: diagnosticDuration, repeats: false) { [weak self] _ in
                     guard let self, self.generation == token else { return }; self.stop()
@@ -242,6 +440,18 @@ final class LabModel: ObservableObject {
                 message.windowControl = self.enablesWindowControl
                 message.windowKeyboard = self.enablesWindowControl
                 message.miniPadControl = self.enablesWindowControl
+                message.wallpaperSupported = self.sharesWallpaper
+                #if os(macOS)
+                message.hostDisplayName = self.localHostDisplayName
+                #endif
+                if self.fastResumeRetentionMinutes > 0 {
+                    if self.hostResumeToken == nil {
+                        self.hostResumeToken = try? HostResumeSessionStore.generateToken()
+                    }
+                    message.fastResumeSupported = true
+                    message.fastResumeTTLSeconds = self.fastResumeRetentionMinutes * 60
+                    message.resumeToken = self.hostResumeToken
+                }
             }
             self.signal?.send(message)
         }
@@ -281,6 +491,10 @@ final class LabModel: ObservableObject {
     }
 
     private func receiveSignal(_ message: SignalMessage) {
+        if mode == "host", message.type == "resume" {
+            handleHostResumeRequest(message)
+            return
+        }
         if message.type == "window" {
             guard windowSession == message.session, let command = message.window else { return }
             receiveWindow(command); return
@@ -291,6 +505,13 @@ final class LabModel: ObservableObject {
         expectedMediaSession = message.session
         if mode != "host", message.type == "offer", message.windowProtocol == WindowMessage.version,
            let session = message.windowSession, !session.isEmpty {
+            let wasResuming = isFastResuming && session != windowSession
+            if wasResuming {
+                resumeTimeout?.cancel(); resumeTimeout = nil
+                pendingResumeRequestID = nil
+                isFastResuming = false
+                windowSupported = false
+            }
             let first = !windowSupported
             windowSession = session; windowSupported = true
             windowLayoutSupported = message.windowLayout == true
@@ -299,8 +520,25 @@ final class LabModel: ObservableObject {
             windowShortcutsSupported = message.windowShortcuts == true
             directKeyboardSupported = message.windowKeyboard == true
             miniPadControlSupported = message.miniPadControl == true
+            wallpaperSupported = message.wallpaperSupported == true
+            if let hostName = message.hostDisplayName, !hostName.isEmpty {
+                remoteHostDisplayName = hostName
+            }
+            fastResumeSupported = message.fastResumeSupported == true
+            if let ttl = message.fastResumeTTLSeconds, ttl > 0 {
+                fastResumeTTLSeconds = ttl
+            }
+            if let token = message.resumeToken, !token.isEmpty {
+                clientResumeToken = token
+            }
+            if engine == nil {
+                try? makeEngine(isHost: false)
+            }
             windowStatus = "可选择远端窗口 · 只读"
             if first { refreshRemoteWindows() }
+        }
+        if mode != "host", engine == nil, message.type == "offer" {
+            try? makeEngine(isHost: false)
         }
         engine?.receive(message)
     }
@@ -560,6 +798,48 @@ final class LabModel: ObservableObject {
             windowBusy = false; selectedRemoteWindow = nil
             windowError = command.error; windowStatus = "窗口不可用，请重新选择"
             stopMedia(completion: {})
+        case "wallpaper":
+            if let jpeg = try? wallpaperAssembler.append(command) {
+                wallpaperJPEG = jpeg
+            }
+        case "resumed":
+            guard isFastResuming || command.requestID == pendingResumeRequestID else { return }
+            resumeTimeout?.cancel(); resumeTimeout = nil
+            pendingResumeRequestID = nil
+            isFastResuming = false
+            windowSupported = true
+            selectedRemoteWindow = command.selected
+            expectedMediaSession = command.mediaSession
+            controlLease = command.controlLease
+            controlState = command.controlState
+            inputSequence = 0
+            windowError = command.error
+            if let token = command.resumeToken, !token.isEmpty {
+                clientResumeToken = token
+            }
+            if let ttl = command.fastResumeTTLSeconds, ttl > 0 {
+                fastResumeTTLSeconds = ttl
+            }
+            if command.selected != nil {
+                guard command.mediaSession != nil else { stop(); error = "主机未提供媒体会话"; return }
+                windowStatus = "正在快速恢复画面…"
+                do { try makeEngine(isHost: false) } catch { stop(); self.error = error.localizedDescription }
+            } else {
+                windowStatus = "已恢复连接，请选择窗口"
+            }
+        case "resumeRejected":
+            guard isFastResuming || command.requestID == pendingResumeRequestID else { return }
+            resumeTimeout?.cancel(); resumeTimeout = nil
+            pendingResumeRequestID = nil
+            isFastResuming = false
+            windowSupported = false
+            windowSession = ""
+            selectedRemoteWindow = nil
+            expectedMediaSession = nil
+            controlLease = nil
+            controlState = nil
+            windowError = command.error
+            windowStatus = "快速恢复未命中，正在重新连接…"
         default: break
         }
     }
@@ -631,16 +911,26 @@ final class LabModel: ObservableObject {
                                                                        includeAppIcons: command.includeAppIcons == true)
                     guard self.generation == token else { return }
                     var reply = WindowMessage(action: "catalog", requestID: command.requestID, windows: windows)
+                    var icons: [String: Data] = [:]
+                    var dockOrder: [String] = []
                     if command.includeAppIcons == true {
-                        if command.includeDockOrder == true { reply.dockOrder = HostWindowCatalog.dockOrder(for: windows) }
+                        if command.includeDockOrder == true {
+                            dockOrder = HostWindowCatalog.dockOrder(for: windows) ?? []
+                            reply.dockOrder = dockOrder
+                        }
                         reply.appIcons = [:]
                         let packet = SignalMessage(type: "window", session: self.windowSession, window: reply)
                         if let baseBytes = try? JSONEncoder().encode(packet).count {
-                            reply.appIcons = HostWindowCatalog.appIcons(for: windows, budget: SignalTransport.maximumMessage - baseBytes)
+                            icons = HostWindowCatalog.appIcons(for: windows, budget: SignalTransport.maximumMessage - baseBytes)
+                            reply.appIcons = icons
                         }
                     }
+                    self.lastHostCatalog = windows
+                    self.lastHostIcons = icons
+                    self.lastHostDockOrder = dockOrder
                     self.sendWindow(reply)
                     self.watchDockCatalog(watchedIDs, generation: token)
+                    self.sendHostWallpaperIfNeeded(force: false)
                 } catch {
                     guard self.generation == token else { return }
                     self.sendWindow(WindowMessage(action: "catalog", requestID: command.requestID, error: "无法读取窗口目录，请检查主机屏幕录制权限"))
@@ -686,6 +976,13 @@ final class LabModel: ObservableObject {
         case "ready":
             guard command.requestID == pendingWindowRequest else { return }
             viewerMediaStopped = true; finishWindowSwitch()
+        case "wallpaper":
+            sendHostWallpaperIfNeeded(force: true)
+        case "suspend":
+            guard fastResumeRetentionMinutes > 0 else { return }
+            parkHostFastResumeSession()
+        case "disconnect":
+            handleHostExplicitDisconnect()
         default: break
         }
         #endif
@@ -753,6 +1050,9 @@ final class LabModel: ObservableObject {
                 }
                 #endif
                 if accepted != nil { self.engine?.startOffer() }
+                #if os(macOS)
+                if accepted != nil { self.sendHostWallpaperIfNeeded(force: false) }
+                #endif
             } catch { self.stop();self.error=error.localizedDescription }
         }
     }
@@ -786,10 +1086,316 @@ final class LabModel: ObservableObject {
         if let error = demoHost?.error { self.error = error }
     }
 
+    #if os(macOS)
+    private func sendHostWallpaperIfNeeded(force: Bool) {
+        guard mode == "host", running, sharesWallpaper, !windowSession.isEmpty else { return }
+        if !force, sentWallpaperForSession == windowSession { return }
+        let targetSession = windowSession
+        let token = generation
+        wallpaperPushTask?.cancel()
+        wallpaperPushTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let prepared = await self.wallpaperProvider.loadWallpaper()
+            guard !Task.isCancelled, self.generation == token, self.running, self.sharesWallpaper,
+                  self.windowSession == targetSession, self.hasActiveClientConnection else { return }
+            guard let prepared else {
+                self.hostWallpaperStatus = "未读取到桌面壁纸"
+                return
+            }
+            guard let messages = WallpaperChunkAssembler.split(prepared.jpeg, width: prepared.width, height: prepared.height) else {
+                self.hostWallpaperStatus = "壁纸超出 600 KB 限制"
+                return
+            }
+            self.sentWallpaperForSession = targetSession
+            self.hostWallpaperStatus = "已发送 · \(prepared.width)×\(prepared.height) · \(max(1, prepared.jpeg.count / 1024)) KB"
+            for message in messages {
+                self.sendWindow(message)
+            }
+        }
+    }
+    #endif
+
+    private func armResumeTimeout(token: UUID) {
+        resumeTimeout?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == token, self.isFastResuming else { return }
+            self.stop()
+            self.error = "快速恢复超时，请重新连接主机"
+        }
+        resumeTimeout = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
+    }
+
+    private func scheduleResumeGraceOffer(token: UUID) {
+        resumeGraceWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == token, self.running, self.hasActiveClientConnection,
+                  self.resumeStore.activeEntry() != nil else { return }
+            self.clearFastResumeSession()
+            self.fallbackHostToFreshOffer()
+        }
+        resumeGraceWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    private func handleHostClientDisconnected(reason: String) {
+        resumeGraceWork?.cancel()
+        resumeGraceWork = nil
+        if explicitDisconnectInProgress {
+            explicitDisconnectInProgress = false
+            return
+        }
+        guard hasActiveClientConnection else { return }
+        hasActiveClientConnection = false
+        if fastResumeRetentionMinutes > 0 && suspendsToStandbyOnDisconnect {
+            parkHostFastResumeSession()
+        } else {
+            stop()
+            error = reason
+            status = "连接已结束"
+        }
+    }
+
+    private func handleHostExplicitDisconnect() {
+        explicitDisconnectInProgress = true
+        resumeGraceWork?.cancel()
+        resumeGraceWork = nil
+        clearFastResumeSession()
+        hasActiveClientConnection = false
+        let token = generation
+        #if os(macOS)
+        dockCatalogMonitor?.cancel(); dockCatalogMonitor = nil
+        #endif
+        windowTimeout?.cancel(); pendingWindowRequest = nil; pendingWindowTarget = nil; windowBusy = false
+        selectedRemoteWindow = nil; captureWindowID = nil; activeVideoSource = "none"
+        stopMedia { [weak self] in
+            guard let self, self.generation == token, self.running else { return }
+            #if os(macOS)
+            if nativeWorkspaceDisplayID != nil {
+                Task { @MainActor in await HostWindowLayout.restoreNativeWindows().value }
+            }
+            #endif
+            if self.signal?.keepListenerAlive == true {
+                self.windowSession = UUID().uuidString
+                if self.fastResumeRetentionMinutes > 0 {
+                    self.hostResumeToken = try? HostResumeSessionStore.generateToken()
+                }
+                #if os(macOS)
+                self.sentWallpaperForSession = nil
+                #endif
+                try? self.makeEngine(isHost: true)
+                self.signal?.detachActiveConnection()
+                self.status = "等待连接"
+            } else {
+                self.stop()
+            }
+        }
+    }
+
+    private func parkHostFastResumeSession() {
+        let token = generation
+        let sessionID = windowSession
+        let resumeToken = (try? hostResumeToken ?? HostResumeSessionStore.generateToken()) ?? ""
+        hostResumeToken = resumeToken
+        let ttl = fastResumeRetentionMinutes * 60
+        let parkedWindow = selectedRemoteWindow
+        let parkedLease = controlLease
+        let entry = resumeStore.park(
+            windowSession: sessionID,
+            resumeToken: resumeToken,
+            selectedWindow: parkedWindow,
+            controlLease: parkedLease,
+            cachedCatalog: lastHostCatalog,
+            cachedIcons: lastHostIcons,
+            cachedDockOrder: lastHostDockOrder,
+            ttlSeconds: ttl
+        )
+        hasActiveClientConnection = false
+        fastResumeStandbyExpiresAt = entry?.expiresAt
+        fastResumeStandbyWindowName = parkedWindow?.label ?? "已就绪会话"
+        status = "快速恢复待命 · \(fastResumeRetentionMinutes) 分钟内可秒级续连"
+        #if os(macOS)
+        dockCatalogMonitor?.cancel(); dockCatalogMonitor = nil
+        #endif
+        windowTimeout?.cancel(); pendingWindowRequest = nil; pendingWindowTarget = nil; windowBusy = false
+        selectedRemoteWindow = nil; captureWindowID = nil; activeVideoSource = "none"
+        stopMedia { [weak self] in
+            guard let self, self.generation == token, self.running else { return }
+            #if os(macOS)
+            if nativeWorkspaceDisplayID != nil {
+                Task { @MainActor in await HostWindowLayout.restoreNativeWindows().value }
+            }
+            #endif
+        }
+        signal?.detachActiveConnection()
+        resumeExpiryWork?.cancel()
+        if ttl > 0 {
+            let expiry = DispatchWorkItem { [weak self] in
+                guard let self, self.generation == token, self.running, !self.hasActiveClientConnection else { return }
+                if self.resumeStore.activeEntry() == nil {
+                    self.fastResumeStandbyExpiresAt = nil
+                    self.fastResumeStandbyWindowName = nil
+                    self.windowSession = UUID().uuidString
+                    self.hostResumeToken = try? HostResumeSessionStore.generateToken()
+                    try? self.makeEngine(isHost: true)
+                    self.status = "等待连接"
+                }
+            }
+            resumeExpiryWork = expiry
+            DispatchQueue.main.asyncAfter(deadline: .now() + TimeInterval(ttl), execute: expiry)
+        }
+    }
+
+    private func fallbackHostToFreshOffer() {
+        let token = generation
+        windowSession = UUID().uuidString
+        if fastResumeRetentionMinutes > 0 {
+            hostResumeToken = try? HostResumeSessionStore.generateToken()
+        } else {
+            hostResumeToken = nil
+        }
+        #if os(macOS)
+        sentWallpaperForSession = nil
+        #endif
+        selectedRemoteWindow = nil
+        captureWindowID = nil
+        activeVideoSource = "synthetic"
+        expectedMediaSession = nil
+        stopMedia { [weak self] in
+            guard let self, self.generation == token, self.running else { return }
+            try? self.makeEngine(isHost: true)
+            self.engine?.startOffer()
+        }
+    }
+
+    private func handleHostResumeRequest(_ message: SignalMessage) {
+        resumeGraceWork?.cancel()
+        resumeGraceWork = nil
+        resumeExpiryWork?.cancel()
+        resumeExpiryWork = nil
+        hasActiveClientConnection = true
+        explicitDisconnectInProgress = false
+        let requestID = message.window?.requestID ?? UUID().uuidString
+        let resumeToken = message.resumeToken ?? message.window?.resumeToken ?? ""
+        let token = generation
+        guard fastResumeRetentionMinutes > 0,
+              let entry = resumeStore.consume(windowSession: message.session, resumeToken: resumeToken) else {
+            fastResumeStandbyExpiresAt = nil
+            fastResumeStandbyWindowName = nil
+            signal?.send(SignalMessage(
+                type: "window",
+                session: message.session,
+                window: FastResumeProtocol.makeRejectedMessage(
+                    requestID: requestID,
+                    reason: "快速恢复会话已过期或无效，正在重新连接"
+                )
+            ))
+            fallbackHostToFreshOffer()
+            return
+        }
+        fastResumeStandbyExpiresAt = nil
+        fastResumeStandbyWindowName = nil
+        Task { @MainActor [weak self] in
+            guard let self, self.generation == token, self.running else { return }
+            var accepted = entry.selectedWindow
+            var warning: String?
+            #if os(macOS)
+            self.windowCatalog.restore(entries: entry.cachedCatalog)
+            if let savedWindow = entry.selectedWindow {
+                do {
+                    accepted = try await self.windowCatalog.current(savedWindow)
+                } catch {
+                    guard self.generation == token, self.running else { return }
+                    self.signal?.send(SignalMessage(
+                        type: "window",
+                        session: entry.windowSession,
+                        window: FastResumeProtocol.makeRejectedMessage(
+                            requestID: requestID,
+                            reason: "原窗口已关闭或不可捕获，正在重新加载目录"
+                        )
+                    ))
+                    self.fallbackHostToFreshOffer()
+                    return
+                }
+                if let currentWindow = accepted, currentWindow.displayID == nil,
+                   self.enablesWindowLayout, let viewport = message.window?.viewport, viewport.isValid {
+                    do {
+                        try await HostWindowLayout.resize(
+                            currentWindow,
+                            viewport: viewport,
+                            workspaceDisplayID: self.nativeWorkspaceDisplayID,
+                            maximumPixels: CGFloat(self.activePreset.width * self.activePreset.height),
+                            isCurrent: { self.generation == token && self.running }
+                        )
+                        accepted = try await self.windowCatalog.current(currentWindow)
+                    } catch {
+                        warning = error.localizedDescription
+                    }
+                }
+            }
+            #endif
+            guard self.generation == token, self.running else { return }
+            self.windowSession = entry.windowSession
+            self.windowSupported = true
+            self.lastHostCatalog = entry.cachedCatalog
+            self.lastHostIcons = entry.cachedIcons
+            self.lastHostDockOrder = entry.cachedDockOrder
+            self.selectedRemoteWindow = accepted
+            self.captureWindowID = accepted?.number
+            self.activeVideoSource = accepted?.displayID != nil ? "display" : (accepted == nil ? "none" : "window")
+            do {
+                try self.makeEngine(isHost: true)
+                self.expectedMediaSession = self.engine?.sessionID
+                #if os(macOS)
+                if self.sharesMainDisplay, self.enablesWindowControl, let accepted, accepted.displayID != nil {
+                    do {
+                        self.displayPointer = try HostDisplayPointer(accepted)
+                        self.controlLease = self.displayPointer?.lease
+                    } catch { warning = error.localizedDescription }
+                } else if self.enablesWindowControl, let accepted, accepted.displayID == nil {
+                    do {
+                        self.hostControl = try HostWindowControl(target: accepted)
+                        self.controlLease = self.hostControl?.lease
+                    } catch { warning = error.localizedDescription }
+                }
+                #endif
+                let rotatedToken = try? HostResumeSessionStore.generateToken()
+                self.hostResumeToken = rotatedToken
+                self.sendWindow(FastResumeProtocol.makeResumedMessage(
+                    requestID: requestID,
+                    selected: accepted,
+                    mediaSession: self.expectedMediaSession,
+                    controlLease: self.controlLease,
+                    controlState: nil,
+                    error: warning,
+                    resumeToken: rotatedToken,
+                    ttlSeconds: self.fastResumeRetentionMinutes * 60
+                ))
+                self.engine?.startOffer()
+                #if os(macOS)
+                if self.sharesWallpaper { self.sendHostWallpaperIfNeeded(force: false) }
+                #endif
+            } catch {
+                self.signal?.send(SignalMessage(
+                    type: "window",
+                    session: entry.windowSession,
+                    window: FastResumeProtocol.makeRejectedMessage(
+                        requestID: requestID,
+                        reason: error.localizedDescription
+                    )
+                ))
+                self.fallbackHostToFreshOffer()
+            }
+        }
+    }
+
     func stop() {
         #if os(macOS)
         dockCatalogMonitor?.cancel(); dockCatalogMonitor = nil
         previewCapture?.cancel(); previewCapture = nil
+        wallpaperPushTask?.cancel(); wallpaperPushTask = nil
+        sentWallpaperForSession = nil
+        hostWallpaperStatus = "等待连接"
         if nativeWorkspaceDisplayID != nil {
             if Thread.isMainThread { MainActor.assumeIsolated { _=HostWindowLayout.restoreNativeWindows() } }
             else {Task { @MainActor in await HostWindowLayout.restoreNativeWindows().value }}
@@ -800,6 +1406,13 @@ final class LabModel: ObservableObject {
             exportReport(to: diagnosticRunDirectory.appendingPathComponent(mode == "host" ? "host.json" : "viewer.json"))
         }
         previewRequestID = nil; miniPadPreview = nil
+        wallpaperAssembler.reset(); wallpaperJPEG = nil; wallpaperSupported = false; remoteHostDisplayName = nil
+        isFastResuming = false; pendingResumeRequestID = nil; resumeTimeout?.cancel(); resumeTimeout = nil
+        fastResumeSupported = false; fastResumeTTLSeconds = HostResumeSessionStore.defaultTTLSeconds; clientResumeToken = nil
+        resumeGraceWork?.cancel(); resumeGraceWork = nil; resumeExpiryWork?.cancel(); resumeExpiryWork = nil
+        resumeStore.clear(); hostResumeToken = nil; hasActiveClientConnection = false; explicitDisconnectInProgress = false
+        fastResumeStandbyExpiresAt = nil; fastResumeStandbyWindowName = nil
+        lastHostCatalog = []; lastHostIcons = [:]; lastHostDockOrder = []
         generation = UUID(); engineGeneration = UUID()
         diagnosticStopTimer?.invalidate(); diagnosticStopTimer = nil
         windowTimeout?.cancel(); windowTimeout = nil; pendingWindowRequest = nil; pendingWindowTarget = nil

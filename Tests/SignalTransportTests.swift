@@ -161,6 +161,185 @@ enum SignalTransportTests {
         print("PASS: Mini Pad capability, desktop pixel fitting, drag release and Dock restoration")
     }
 
+    static func testWallpaperProtocol() throws {
+        require(SignalTransport.maximumMessage == 256 * 1024, "maximumMessage unchanged at 256 KB")
+        let offer = SignalMessage(type: "offer", session: "wall", wallpaperSupported: true, hostDisplayName: "Studio Mac")
+        let decodedOffer = try JSONDecoder().decode(SignalMessage.self, from: JSONEncoder().encode(offer))
+        require(decodedOffer.wallpaperSupported == true && decodedOffer.hostDisplayName == "Studio Mac",
+                "wallpaper capability and host display name round trip")
+
+        let legacyOffer = try JSONDecoder().decode(SignalMessage.self, from: Data(#"{"type":"offer","session":"legacy"}"#.utf8))
+        require(legacyOffer.wallpaperSupported == nil && legacyOffer.hostDisplayName == nil,
+                "legacy offer has nil wallpaper fields")
+
+        require(WallpaperChunkAssembler.split(Data()) == nil, "empty wallpaper rejected")
+        let oversized = Data(repeating: 0xAB, count: WallpaperChunkAssembler.maximumBytes + 1)
+        require(WallpaperChunkAssembler.split(oversized) == nil, "oversized (> 600 KB) wallpaper rejected")
+
+        let payload = Data((0..<(300 * 1024)).map { UInt8($0 & 0xFF) })
+        guard let chunks = WallpaperChunkAssembler.split(payload, width: 1600, height: 900, requestID: "wp-1") else {
+            require(false, "300 KB wallpaper should split into chunks")
+            return
+        }
+        require(chunks.count == 3, "300 KB splits into 3 chunks <= 128 KB")
+        require(chunks.allSatisfy { ($0.wallpaperData?.count ?? 0) <= WallpaperChunkAssembler.chunkSize },
+                "every chunk <= 128 KB")
+        let encodedFirst = try JSONEncoder().encode(chunks[0])
+        require(encodedFirst.count <= SignalTransport.maximumMessage, "encoded wallpaper chunk fits inside 256 KB signaling frame")
+
+        let assembler = WallpaperChunkAssembler()
+        // Deliver out of order via Codable round-trip
+        var reassembled: Data?
+        for message in [chunks[2], chunks[0], chunks[1]] {
+            let roundTripped = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(message))
+            if let done = try assembler.append(roundTripped) {
+                reassembled = done
+            }
+        }
+        require(reassembled == payload, "out-of-order wallpaper chunks reassemble identically")
+
+        // Reject digest corruption
+        var corrupted = chunks
+        corrupted[1].wallpaperData?[0] ^= 0xFF
+        do {
+            for msg in corrupted { _ = try assembler.append(msg) }
+            require(false, "corrupted wallpaper chunk must fail digest verification")
+        } catch {}
+
+        // Reject invalid index / chunkCount / > 600 KB assembled
+        var badIndex = chunks[0]
+        badIndex.wallpaperChunkIndex = 5
+        do {
+            _ = try assembler.append(badIndex)
+            require(false, "out-of-range chunk index rejected")
+        } catch {}
+
+        let tooManyDigest = WallpaperChunkAssembler.sha256Hex(Data(repeating: 1, count: 5 * 128 * 1024))
+        do {
+            for idx in 0..<5 {
+                let hugeChunk = WindowMessage(
+                    action: "wallpaper",
+                    requestID: "huge",
+                    wallpaperData: Data(repeating: 1, count: 128 * 1024),
+                    wallpaperChunkIndex: idx,
+                    wallpaperChunkCount: 5,
+                    wallpaperDigest: tooManyDigest
+                )
+                _ = try assembler.append(hugeChunk)
+            }
+            require(false, "total > 600 KB rejected")
+        } catch {}
+        print("PASS: H2 wallpaper chunking, reassembly, bounds and digest verification")
+    }
+
+    static func testFrontmostMetadata() throws {
+        let win = RemoteWindow(
+            id: "w1", number: 77, processID: 456, application: "Terminal", title: "zsh",
+            widthPoints: 800, heightPoints: 600, frontmost: true, zOrder: 0
+        )
+        let decoded = try JSONDecoder().decode(RemoteWindow.self, from: JSONEncoder().encode(win))
+        require(decoded.frontmost == true && decoded.zOrder == 0, "H3 frontmost and zOrder round trip")
+
+        let legacyWindowJSON = #"{"id":"w0","number":10,"processID":11,"application":"Old","title":"T","widthPoints":500,"heightPoints":400}"#
+        let legacyWin = try JSONDecoder().decode(RemoteWindow.self, from: Data(legacyWindowJSON.utf8))
+        require(legacyWin.frontmost == nil && legacyWin.zOrder == nil, "legacy RemoteWindow decodes with nil frontmost/zOrder")
+        print("PASS: H3 frontmost and zOrder metadata compatibility")
+    }
+
+    static func testFastResumeProtocol() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let win = RemoteWindow(id: "w1", number: 9, processID: 12, application: "Xcode", title: "Project", widthPoints: 1000, heightPoints: 800, frontmost: true, zOrder: 0)
+        let token = try HostResumeSessionStore.generateToken()
+        require(Data(base64Encoded: token)?.count == 32, "resume token is 32-byte base64")
+        require(HostResumeSessionStore.constantTimeEquals(token, token), "constant-time check matches equal tokens")
+        require(!HostResumeSessionStore.constantTimeEquals(token, token + "x"), "constant-time check rejects differing length")
+        require(!HostResumeSessionStore.constantTimeEquals("", ""), "constant-time check rejects empty tokens")
+
+        let ticket = FastResumeTicket(
+            host: "100.64.0.2", port: "45990", mediaPort: "45991", pairingKey: "482691",
+            mediaRoute: "fixed-udp-v2", bridgeTransport: "network", networkLabel: "Tailscale",
+            windowSession: "sess-1", resumeToken: token, selectedWindow: win,
+            hostDisplayName: "MacBook Pro", ttlSeconds: HostResumeSessionStore.defaultTTLSeconds, suspendedAt: now
+        )
+        let decodedTicket = try JSONDecoder().decode(FastResumeTicket.self, from: JSONEncoder().encode(ticket))
+        require(decodedTicket == ticket, "FastResumeTicket Codable and Equatable round trip")
+        require(!ticket.isExpired(at: now.addingTimeInterval(599)) && ticket.remainingSeconds(at: now.addingTimeInterval(590)) == 10,
+                "ticket valid before TTL")
+        require(ticket.isExpired(at: now.addingTimeInterval(600)), "ticket expires at TTL boundary")
+
+        let store = HostResumeSessionStore()
+        store.park(windowSession: "sess-1", resumeToken: token, selectedWindow: win, controlLease: "lease-1", ttlSeconds: 600, now: now)
+        require(store.validate(windowSession: "sess-1", resumeToken: token, at: now.addingTimeInterval(100)),
+                "store validates matching session and token")
+        require(!store.validate(windowSession: "sess-1", resumeToken: "wrong-token", at: now.addingTimeInterval(100)),
+                "store rejects wrong token")
+        require(!store.validate(windowSession: "sess-1", resumeToken: token, at: now.addingTimeInterval(601)),
+                "store rejects expired entry")
+        require(store.activeEntry(at: now.addingTimeInterval(601)) == nil, "expired entry clears store")
+
+        store.park(windowSession: "sess-2", resumeToken: token, selectedWindow: win, controlLease: "lease-2", ttlSeconds: 600, now: now)
+        let consumed = store.consume(windowSession: "sess-2", resumeToken: token, at: now.addingTimeInterval(10))
+        require(consumed?.windowSession == "sess-2" && consumed?.selectedWindow == win, "consume returns parked entry")
+        require(store.consume(windowSession: "sess-2", resumeToken: token, at: now.addingTimeInterval(11)) == nil,
+                "consume invalidates token after single use")
+
+        store.park(windowSession: "sess-3", resumeToken: token, selectedWindow: win, controlLease: nil, ttlSeconds: 600, now: now)
+        store.clear()
+        require(store.activeEntry(at: now) == nil, "clear invalidates parked session")
+
+        let resumeSig = SignalMessage(
+            type: "resume", session: "sess-1", fastResumeSupported: true, fastResumeTTLSeconds: 600, resumeToken: token,
+            window: WindowMessage(action: "resume", requestID: "r1", windowID: win.id, viewport: WindowViewport(width: 649, height: 541))
+        )
+        let decodedResume = try JSONDecoder().decode(SignalMessage.self, from: JSONEncoder().encode(resumeSig))
+        require(decodedResume.type == "resume" && decodedResume.resumeToken == token && decodedResume.window?.action == "resume",
+                "resume SignalMessage round trip")
+
+        let resumedWin = WindowMessage(
+            action: "resumed", requestID: "r1", selected: win, mediaSession: "m2",
+            controlLease: "lease-new", resumeToken: "next-tok", fastResumeTTLSeconds: 600, resumed: true
+        )
+        let decodedResumed = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(resumedWin))
+        require(decodedResumed.resumed == true && decodedResumed.resumeToken == "next-tok" && decodedResumed.fastResumeTTLSeconds == 600,
+                "resumed WindowMessage round trip")
+
+        let legacyWin = try JSONDecoder().decode(WindowMessage.self, from: Data(#"{"version":1,"action":"select","requestID":"old"}"#.utf8))
+        require(legacyWin.resumeToken == nil && legacyWin.fastResumeTTLSeconds == nil && legacyWin.resumed == nil &&
+                legacyWin.wallpaperData == nil && legacyWin.wallpaperDigest == nil,
+                "legacy WindowMessage decodes with nil H2/H4 fields")
+
+        // Verify keepListenerAlive allows second client connection on same port with zero rebind
+        let server = SignalTransport(), client1 = SignalTransport(), client2 = SignalTransport()
+        defer { server.stop(); client1.stop(); client2.stop() }
+        server.keepListenerAlive = true
+        let key = try SignalTransport.newPairingKey()
+        let port = UInt16.random(in: 49000...59000)
+        var listening = false, disconnected = false, serverFailed = false
+        var c1Ready = false, c2Ready = false
+        var messages: [SignalMessage] = []
+        server.onStatus = { if $0.hasPrefix("等待连接") { listening = true } }
+        server.onFailure = { _ in serverFailed = true }
+        server.onClientDisconnected = { _ in disconnected = true }
+        server.onMessage = { messages.append($0) }
+        client1.onReady = { c1Ready = true }
+        client2.onReady = { c2Ready = true }
+        try server.listen(key: key, port: port)
+        require(wait { listening || serverFailed } && listening && !serverFailed, "keepAlive listener starts")
+
+        try client1.connect(host: "127.0.0.1", key: key, port: port)
+        require(wait { c1Ready }, "first client authenticates")
+        client1.send(SignalMessage(type: "window", session: "s1", window: WindowMessage(action: "suspend", requestID: "s")))
+        require(wait { messages.count == 1 }, "first client message delivered")
+        client1.stop()
+        require(wait { disconnected } && !serverFailed, "disconnect invokes onClientDisconnected without failing listener")
+
+        try client2.connect(host: "127.0.0.1", key: key, port: port)
+        require(wait { c2Ready }, "second client connects on kept-alive listener without rebind")
+        client2.send(SignalMessage(type: "resume", session: "s1", resumeToken: token))
+        require(wait { messages.count == 2 } && messages[1].type == "resume", "second client message delivered")
+        print("PASS: H4 fast resume ticket, store, messages, and keepListenerAlive reconnect")
+    }
+
     @MainActor static func main() throws {
         if CommandLine.arguments.contains("--capture-mini-pad-preview") {
             try MiniPadPreviewCaptureProbe.run()
@@ -168,6 +347,9 @@ enum SignalTransportTests {
         }
         try testMiniPadPreview()
         try testMiniPadControl()
+        try testWallpaperProtocol()
+        try testFrontmostMetadata()
+        try testFastResumeProtocol()
         let oldViewport=try JSONDecoder().decode(WindowViewport.self,from:Data(#"{"width":430,"height":873}"#.utf8))
         require(oldViewport.isValid && oldViewport.displayScale==nil,"legacy viewport remains valid")
         struct LegacyViewport:Decodable {let width:Double;let height:Double}

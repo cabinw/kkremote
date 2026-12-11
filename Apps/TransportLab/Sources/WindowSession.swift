@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Window viewing and optional layout protocol carried by the existing authenticated TLS session.
 /// Handles are session/catalog scoped. Input additionally requires an explicit control capability and a fresh lease.
@@ -12,6 +13,8 @@ struct RemoteWindow: Codable, Identifiable, Equatable {
     let heightPoints: Double
     var displayID: UInt32? = nil
     var applicationID: String? = nil
+    var frontmost: Bool? = nil
+    var zOrder: Int? = nil
     var dockKey: String { (applicationID?.isEmpty == false ? applicationID : nil) ?? "pid:\(processID)" }
     var label: String { title.isEmpty ? application : "\(application) · \(title)" }
 }
@@ -77,6 +80,15 @@ struct WindowMessage: Codable {
     var miniPadActive: Bool? = nil
     var wantsMiniPadPreview: Bool? = nil
     var miniPadPreview: MiniPadPreview? = nil
+    var wallpaperData: Data? = nil
+    var wallpaperChunkIndex: Int? = nil
+    var wallpaperChunkCount: Int? = nil
+    var wallpaperDigest: String? = nil
+    var wallpaperWidth: Int? = nil
+    var wallpaperHeight: Int? = nil
+    var resumeToken: String? = nil
+    var fastResumeTTLSeconds: Int? = nil
+    var resumed: Bool? = nil
 
     func preview(for request: String?, window: String?, media: String?) -> MiniPadPreview? {
         guard action == "miniPadPreview", let request, request == requestID,
@@ -93,6 +105,127 @@ struct WindowMessage: Codable {
         } else {
             queue.append(self)
         }
+    }
+}
+
+final class WallpaperChunkAssembler {
+    static let chunkSize = 128 * 1024
+    static let maximumBytes = 600 * 1024
+    static let maximumChunks = 64
+
+    private var activeRequestID: String?
+    private var expectedCount = 0
+    private var expectedDigest = ""
+    private var chunks: [Int: Data] = [:]
+    private var accumulatedBytes = 0
+
+    static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func split(
+        _ jpeg: Data,
+        width: Int? = nil,
+        height: Int? = nil,
+        requestID: String = UUID().uuidString,
+        chunkSize: Int = WallpaperChunkAssembler.chunkSize
+    ) -> [WindowMessage]? {
+        guard !jpeg.isEmpty, jpeg.count <= maximumBytes, chunkSize > 0, chunkSize <= Self.chunkSize else { return nil }
+        let digest = sha256Hex(jpeg)
+        var slices: [Data] = []
+        var offset = 0
+        while offset < jpeg.count {
+            let end = min(jpeg.count, offset + chunkSize)
+            slices.append(jpeg.subdata(in: offset..<end))
+            offset = end
+        }
+        guard !slices.isEmpty, slices.count <= maximumChunks else { return nil }
+        return slices.enumerated().map { index, chunk in
+            WindowMessage(
+                action: "wallpaper",
+                requestID: requestID,
+                wallpaperData: chunk,
+                wallpaperChunkIndex: index,
+                wallpaperChunkCount: slices.count,
+                wallpaperDigest: digest,
+                wallpaperWidth: width,
+                wallpaperHeight: height
+            )
+        }
+    }
+
+    func reset() {
+        activeRequestID = nil
+        expectedCount = 0
+        expectedDigest = ""
+        chunks.removeAll(keepingCapacity: false)
+        accumulatedBytes = 0
+    }
+
+    func append(_ message: WindowMessage) throws -> Data? {
+        guard message.action == "wallpaper" else {
+            throw LabError.message("无效壁纸消息")
+        }
+        guard let data = message.wallpaperData, !data.isEmpty, data.count <= Self.chunkSize else {
+            reset()
+            throw LabError.message("壁纸分片大小无效")
+        }
+        guard let index = message.wallpaperChunkIndex,
+              let count = message.wallpaperChunkCount,
+              count > 0, count <= Self.maximumChunks,
+              (0..<count).contains(index) else {
+            reset()
+            throw LabError.message("壁纸分片索引无效")
+        }
+        guard let digest = message.wallpaperDigest?.lowercased(),
+              digest.count == 64,
+              digest.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }) else {
+            reset()
+            throw LabError.message("壁纸摘要无效")
+        }
+        if let width = message.wallpaperWidth, !(1...1600).contains(width) {
+            reset()
+            throw LabError.message("壁纸宽度超出限制")
+        }
+        if let height = message.wallpaperHeight, !(1...1600).contains(height) {
+            reset()
+            throw LabError.message("壁纸高度超出限制")
+        }
+        if activeRequestID != message.requestID {
+            reset()
+            activeRequestID = message.requestID
+            expectedCount = count
+            expectedDigest = digest
+        } else if expectedCount != count || expectedDigest != digest {
+            reset()
+            throw LabError.message("壁纸分片元数据不一致")
+        }
+        let existingBytes = chunks[index]?.count ?? 0
+        let nextTotal = accumulatedBytes - existingBytes + data.count
+        guard nextTotal <= Self.maximumBytes else {
+            reset()
+            throw LabError.message("壁纸超出 600 KB 限制")
+        }
+        accumulatedBytes = nextTotal
+        chunks[index] = data
+        guard chunks.count == count else { return nil }
+
+        var assembled = Data(capacity: accumulatedBytes)
+        for i in 0..<count {
+            guard let part = chunks[i] else {
+                reset()
+                throw LabError.message("壁纸分片缺失")
+            }
+            assembled.append(part)
+        }
+        reset()
+        guard assembled.count <= Self.maximumBytes else {
+            throw LabError.message("壁纸超出 600 KB 限制")
+        }
+        guard Self.sha256Hex(assembled) == digest else {
+            throw LabError.message("壁纸摘要校验失败")
+        }
+        return assembled
     }
 }
 
@@ -158,20 +291,44 @@ final class HostWindowCatalog {
 
     private var entries: [String: RemoteWindow] = [:]
 
+    func restore(entries windows: [RemoteWindow]) {
+        entries = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0) })
+    }
+
     func refresh(includeDesktop: Bool = false, includeAppIcons: Bool = false) async throws -> [RemoteWindow] {
         // Only advertise windows on the current desktop. Hidden helper/autofill
         // surfaces otherwise look selectable but can produce no captured frames.
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        var windows = content.windows.filter {
+        let eligible = Array(content.windows.filter {
             $0.windowLayer == 0 && $0.frame.width > 100 && $0.frame.height > 100 &&
             $0.owningApplication != nil && $0.owningApplication?.processID != ProcessInfo.processInfo.processIdentifier
-        }.prefix(128).map { window in
+        }.prefix(128))
+        let eligibleIDs = Set(eligible.map(\.windowID))
+        let cgOrdered = Self.orderedOnScreenWindowEntries()
+        var zOrderByWindowID: [UInt32: Int] = [:]
+        for (index, entry) in cgOrdered.enumerated() where zOrderByWindowID[entry.number] == nil {
+            zOrderByWindowID[entry.number] = index
+        }
+        let frontAppPID = await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        let frontmostWindowID: UInt32? = {
+            if let frontAppPID,
+               let match = cgOrdered.first(where: { $0.pid == frontAppPID && eligibleIDs.contains($0.number) }) {
+                return match.number
+            }
+            if let top = cgOrdered.first(where: { eligibleIDs.contains($0.number) }) {
+                return top.number
+            }
+            return eligible.first?.windowID
+        }()
+        var windows = eligible.map { window in
             RemoteWindow(id: UUID().uuidString, number: window.windowID,
                 processID: window.owningApplication!.processID,
                 application: String(window.owningApplication!.applicationName.prefix(64)),
                 title: String((window.title ?? "").prefix(128)),
                 widthPoints: window.frame.width, heightPoints: window.frame.height,
-                applicationID: includeAppIcons ? window.owningApplication?.bundleIdentifier : nil)
+                applicationID: includeAppIcons ? window.owningApplication?.bundleIdentifier : nil,
+                frontmost: window.windowID == frontmostWindowID ? true : nil,
+                zOrder: zOrderByWindowID[window.windowID])
         }.sorted { ($0.application, $0.title, $0.number) < ($1.application, $1.title, $1.number) }
         if includeDesktop, let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) {
             windows.append(Self.desktop(display, handle: UUID().uuidString))
@@ -179,6 +336,21 @@ final class HostWindowCatalog {
         // A fresh directory invalidates old unselected handles, including after close/reopen.
         entries = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0) })
         return windows
+    }
+
+    private static func orderedOnScreenWindowEntries() -> [(number: UInt32, pid: Int32)] {
+        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return [] }
+        let hostPID = ProcessInfo.processInfo.processIdentifier
+        return rows.compactMap { row in
+            guard row[kCGWindowLayer as String] as? Int == 0,
+                  let pid = row[kCGWindowOwnerPID as String] as? Int32,
+                  pid != hostPID,
+                  let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds), rect.width > 100, rect.height > 100,
+                  let number = row[kCGWindowNumber as String] as? UInt32 else { return nil }
+            return (number, pid)
+        }
     }
 
     // Detect open/close/minimize without rebuilding the ScreenCaptureKit catalog or its PNGs.
@@ -266,7 +438,8 @@ final class HostWindowCatalog {
             throw LabError.message("窗口已关闭或不可捕获，请刷新列表")
         }
         return RemoteWindow(id:entry.id,number:entry.number,processID:entry.processID,
-            application:entry.application,title:entry.title,widthPoints:window.frame.width,heightPoints:window.frame.height)
+            application:entry.application,title:entry.title,widthPoints:window.frame.width,heightPoints:window.frame.height,
+            applicationID:entry.applicationID,frontmost:entry.frontmost,zOrder:entry.zOrder)
     }
 
     func current(_ entry: RemoteWindow) async throws -> RemoteWindow {
@@ -283,7 +456,8 @@ final class HostWindowCatalog {
             throw LabError.message("窗口已关闭或不可捕获")
         }
         return RemoteWindow(id:entry.id,number:entry.number,processID:entry.processID,
-            application:entry.application,title:entry.title,widthPoints:window.frame.width,heightPoints:window.frame.height)
+            application:entry.application,title:entry.title,widthPoints:window.frame.width,heightPoints:window.frame.height,
+            applicationID:entry.applicationID,frontmost:entry.frontmost,zOrder:entry.zOrder)
     }
 }
 
