@@ -602,7 +602,7 @@ final class LabModel: ObservableObject {
     @discardableResult func sendInput(kind:String,x:Double? = nil,y:Double? = nil,dx:Double? = nil,dy:Double? = nil,text:String? = nil,key:String? = nil,modifiers:[String]? = nil,processID:Int32? = nil,windowNumber:UInt32? = nil,id:String = UUID().uuidString) -> Bool {
         guard canControl,let lease=controlLease,let window=selectedRemoteWindow,let media=expectedMediaSession else { return false }
         if WindowInput.miniPadKinds.contains(kind), !miniPadControlSupported { return false }
-        if controlError != nil,["insertText","key"].contains(kind) { return false }
+        if controlError != nil,window.displayID == nil,["insertText","key"].contains(kind) { return false }
         if ["insertText","key","focus"].contains(kind),!directKeyboardSupported || (window.displayID != nil && (!physicalKeyboardSupported || (kind == "insertText" && !miniPadControlSupported))) { controlError="远端尚不支持直接键盘输入";return false }
         guard queuedInputs.count < 128,queuedInputs.reduce(0,{$0+($1.input?.text?.utf16.count ?? 0)})+(text?.utf16.count ?? 0)<=8192 else {
             failInput("输入积压，已暂停键盘，请重新点击窗口");return false
@@ -619,10 +619,11 @@ final class LabModel: ObservableObject {
         guard inputPending.isEmpty,!queuedInputs.isEmpty,canControl,let lease=controlLease else { return }
         var command=queuedInputs.removeFirst()
         guard command.input?.lease == lease else { failInput("窗口已切换，输入已取消");return }
-        if ["insertText","key"].contains(command.input?.kind ?? ""),controlState?.focus == nil {
+        let isDesktop = selectedRemoteWindow?.displayID != nil
+        if ["insertText","key"].contains(command.input?.kind ?? ""),!isDesktop,controlState?.focus == nil {
             failInput("请先点击桌面输入位置或重新打开键盘");return
         }
-        command.input?.focus=controlState?.focus
+        command.input?.focus = isDesktop ? (controlState?.focus ?? "desktop") : controlState?.focus
         let id=command.requestID
         let kind = command.input?.kind ?? ""
         if kind == "dragBegin" { mayHaveActiveDrag = true }
@@ -1026,11 +1027,13 @@ final class LabModel: ObservableObject {
             do {
                 if accepted != nil { try self.makeEngine(isHost:true) }
                 self.expectedMediaSession=self.engine?.sessionID
+                var initialControlState: WindowControlState?
                 #if os(macOS)
                 if self.sharesMainDisplay, self.enablesWindowControl, let accepted, accepted.displayID != nil {
                     do {
                         self.displayPointer = try HostDisplayPointer(accepted)
                         self.controlLease = self.displayPointer?.lease
+                        initialControlState = self.displayPointer?.currentState
                     } catch { warning = error.localizedDescription }
                 } else if self.enablesWindowControl,let accepted,accepted.displayID == nil {
                     do { self.hostControl=try HostWindowControl(target:accepted) }
@@ -1039,7 +1042,8 @@ final class LabModel: ObservableObject {
                 }
                 #endif
                 self.sendWindow(WindowMessage(action:"selected",requestID:request,selected:accepted,
-                    mediaSession:self.expectedMediaSession,error:warning,controlLease:self.controlLease))
+                    mediaSession:self.expectedMediaSession,error:warning,controlLease:self.controlLease,
+                    controlState:initialControlState))
                 self.pendingWindowRequest=nil;self.pendingWindowTarget=nil;self.pendingWindowViewport=nil;self.windowBusy=false
                 #if os(macOS)
                 if self.previewRequestID == request, let accepted, let media = self.expectedMediaSession {
@@ -1350,11 +1354,13 @@ final class LabModel: ObservableObject {
             do {
                 try self.makeEngine(isHost: true)
                 self.expectedMediaSession = self.engine?.sessionID
+                var initialControlState: WindowControlState?
                 #if os(macOS)
                 if self.sharesMainDisplay, self.enablesWindowControl, let accepted, accepted.displayID != nil {
                     do {
                         self.displayPointer = try HostDisplayPointer(accepted)
                         self.controlLease = self.displayPointer?.lease
+                        initialControlState = self.displayPointer?.currentState
                     } catch { warning = error.localizedDescription }
                 } else if self.enablesWindowControl, let accepted, accepted.displayID == nil {
                     do {
@@ -1370,7 +1376,7 @@ final class LabModel: ObservableObject {
                     selected: accepted,
                     mediaSession: self.expectedMediaSession,
                     controlLease: self.controlLease,
-                    controlState: nil,
+                    controlState: initialControlState,
                     error: warning,
                     resumeToken: rotatedToken,
                     ttlSeconds: self.fastResumeRetentionMinutes * 60

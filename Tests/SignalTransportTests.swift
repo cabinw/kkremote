@@ -216,6 +216,19 @@ enum SignalTransportTests {
             dock.restore()
             require(writes == (originallyHidden ? [] : [true, false]), "restore exactly the Dock state owned by this session")
         }
+        let desktopKey = WindowInput(lease: "lease", sequence: 5, kind: "key", key: "c", modifiers: ["cmd"])
+        require(desktopKey.valid(width: 500, height: 300), "desktop key shortcut validates without coordinates")
+        let desktopInsert = WindowInput(lease: "lease", sequence: 6, kind: "insertText", text: "Hello 世界", focus: "desktop")
+        require(desktopInsert.valid(width: 500, height: 300), "desktop insertText validates with non-nil focus")
+        let desktopNoFocus = WindowInput(lease: "lease", sequence: 7, kind: "insertText", text: "Hello", focus: nil)
+        require(!desktopNoFocus.valid(width: 500, height: 300), "insertText still requires non-nil focus")
+        let desktopSelected = WindowMessage(action: "selected", requestID: "sel-desktop", windowID: "desktop",
+                                            mediaSession: "media", controlLease: "lease",
+                                            controlState: WindowControlState(focus: "desktop-session-token"))
+        let decodedSelected = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(desktopSelected))
+        require(decodedSelected.controlState?.focus == "desktop-session-token",
+                "selected WindowMessage round-trips initial Desktop Mode controlState.focus")
+
         print("PASS: Mini Pad capability, desktop pixel fitting, drag release and Dock restoration")
     }
 

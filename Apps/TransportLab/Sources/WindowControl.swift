@@ -76,26 +76,33 @@ private extension WindowInput {
         }
     }
 
-    func postKey(to pid: pid_t) throws {
+    func postKey(to pid: pid_t? = nil) throws {
         guard let key, let code = Self.specialCodes[key] ?? Self.shortcutCodes[key],
               let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)
         else { throw LabError.message("无效按键") }
         let masks: [String: CGEventFlags] = ["shift": .maskShift, "cmd": .maskCommand, "ctrl": .maskControl, "opt": .maskAlternate, "caps": .maskAlphaShift]
         let flags = (modifiers ?? []).compactMap { masks[$0] }.reduce(CGEventFlags()) { $0.union($1) }
-        for event in [down, up] { event.flags = flags; event.postToPid(pid) }
+        for event in [down, up] {
+            event.flags = flags
+            if let pid { event.postToPid(pid) } else { event.post(tap: .cghidEventTap) }
+        }
     }
 }
 
 @MainActor private struct HostTextInput {
-    let pid: pid_t
+    let pid: pid_t?
     let validate: () throws -> Void
+
+    private func post(_ event: CGEvent) {
+        if let pid { event.postToPid(pid) } else { event.post(tap: .cghidEventTap) }
+    }
 
     private func key(_ code:CGKeyCode,flags:CGEventFlags = []) throws {
         try validate()
         for down in [true,false] {
             guard let event=CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:down) else { throw LabError.message("无法创建按键") }
-            event.flags=flags;event.postToPid(pid)
+            event.flags=flags;post(event)
         }
     }
     private func unicode(_ text:String) async throws {
@@ -109,7 +116,7 @@ private extension WindowInput {
                 guard let event=CGEvent(keyboardEventSource:nil,virtualKey:0,keyDown:down) else { throw LabError.message("无法创建文字输入") }
                 event.flags=[]
                 chunk.withUnsafeBufferPointer { event.keyboardSetUnicodeString(stringLength:chunk.count,unicodeString:$0.baseAddress!) }
-                event.postToPid(pid)
+                post(event)
             }
             start=end;try await Task.sleep(for:.milliseconds(10))
         }
@@ -218,18 +225,9 @@ final class HostDisplayPointer {
     private var active = true
     private var processing = false
     private var lastSequence = 0
-    private var clickedWindow: AXUIElement?
-    private var keyboardFocus: (pid: pid_t, window: AXUIElement, token: String)?
-    private var state: WindowControlState { WindowControlState(focus: keyboardFocus?.token) }
-
-    private func windowAt(_ point: CGPoint) -> AXUIElement? {
-        var element: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &element) == .success,
-              let element else { return nil }
-        if (HostWindowControl.attribute(element, kAXRoleAttribute) as? String) == kAXWindowRole { return element }
-        guard let owner = HostWindowControl.attribute(element, kAXWindowAttribute),
-              CFGetTypeID(owner) == AXUIElementGetTypeID() else { return nil }
-        return (owner as! AXUIElement)
+    private var desktopFocusToken = UUID().uuidString
+    var currentState: WindowControlState {
+        WindowControlState(focus: active && !desktopFocusToken.isEmpty ? desktopFocusToken : nil)
     }
 
     init(_ display: RemoteWindow) throws {
@@ -248,23 +246,9 @@ final class HostDisplayPointer {
 
     func invalidate() {
         active = false
+        desktopFocusToken = ""
         drag.cancel()
         dock.restore()
-        clickedWindow = nil
-        keyboardFocus = nil
-    }
-
-    private func keyboardTarget(in frame: CGRect) throws -> (pid: pid_t, window: AXUIElement) {
-        guard active, AXIsProcessTrusted(), display.displayID == CGMainDisplayID(),
-              let window = clickedWindow, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-              let focused = HostWindowControl.attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute),
-              CFEqual(focused, window), let windowFrame = HostWindowControl.rect(window), frame.intersects(windowFrame)
-        else {
-            clickedWindow = nil
-            keyboardFocus = nil
-            throw LabError.message("请先在上屏点选要输入的 Mac 窗口")
-        }
-        return (pid, window)
     }
 
     @MainActor func dispatch(_ input: WindowInput) async throws -> WindowControlState {
@@ -280,8 +264,8 @@ final class HostDisplayPointer {
         processing = true
         defer { processing = false }
         if !WindowInput.dragKinds.contains(input.kind) { drag.cancel() }
-        if input.kind == "dragCancel" { drag.cancel(); return state }
-        if input.kind == "systemShortcut" { try input.postSystemShortcut(); return state }
+        if input.kind == "dragCancel" { drag.cancel(); return currentState }
+        if input.kind == "systemShortcut" { try input.postSystemShortcut(); return currentState }
         if input.kind == "activateApp" {
             let targetApp = input.processID
                 .flatMap { $0 > 0 ? NSRunningApplication(processIdentifier: $0) : nil }
@@ -289,7 +273,7 @@ final class HostDisplayPointer {
                 ?? input.key.flatMap { id in
                     NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { !$0.isTerminated })
                 }
-            guard let targetApp else { return state }
+            guard let targetApp else { return currentState }
             if targetApp.isHidden { targetApp.unhide() }
             let axApp = AXUIElementCreateApplication(targetApp.processIdentifier)
             AXUIElementSetMessagingTimeout(axApp, 0.5)
@@ -310,64 +294,39 @@ final class HostDisplayPointer {
                     AXUIElementSetAttributeValue(targetWindow, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
                 }
                 AXUIElementPerformAction(targetWindow, kAXRaiseAction as CFString)
-                clickedWindow = targetWindow
-                keyboardFocus = (targetApp.processIdentifier, targetWindow, UUID().uuidString)
-            } else {
-                clickedWindow = nil
-                keyboardFocus = nil
             }
-            return state
+            return currentState
         }
         if ["focus", "key", "insertText"].contains(input.kind) {
-            let target = try keyboardTarget(in: frame)
             if input.kind == "focus" {
-                keyboardFocus = (target.pid, target.window, UUID().uuidString)
-            } else {
-                guard let focus = keyboardFocus, input.focus == focus.token, focus.pid == target.pid,
-                      CFEqual(focus.window, target.window) else { throw LabError.message("桌面输入焦点已改变，请重新点选窗口") }
-                if input.kind == "key" {
-                    try input.postKey(to: target.pid)
-                } else if let text = input.text {
-                    try await HostTextInput(pid: target.pid) {
-                        let current = try self.keyboardTarget(in: frame)
-                        guard current.pid == target.pid, CFEqual(current.window, target.window) else {
-                            throw LabError.message("桌面输入焦点已改变，请重新点选窗口")
-                        }
-                    }.insertText(text)
-                }
+                return currentState
             }
-            return state
+            if input.kind == "key" {
+                try input.postKey(to: nil)
+            } else if let text = input.text {
+                try await HostTextInput(pid: nil) {
+                    guard self.active, AXIsProcessTrusted(), self.display.displayID == CGMainDisplayID() else {
+                        throw LabError.message("桌面输入会话已停止")
+                    }
+                }.insertText(text)
+            }
+            return currentState
         }
         guard let x = input.x, let y = input.y else { throw LabError.message("桌面坐标无效") }
         let point = CGPoint(x: frame.minX + x, y: frame.minY + y)
         switch input.kind {
         case "dragBegin", "dragMove", "dragEnd":
-            if input.kind == "dragBegin" {
-                keyboardFocus = nil
-                clickedWindow = windowAt(point)
-            }
             do { try drag.handle(input.kind, at: point) }
             catch { drag.cancel(); throw error }
-            if input.kind == "dragEnd", let target = try? keyboardTarget(in: frame) {
-                keyboardFocus = (target.pid, target.window, UUID().uuidString)
-            }
         case "click", "secondary":
             let right = input.kind == "secondary"
             let button: CGMouseButton = right ? .right : .left
             guard let down = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseDown : .leftMouseDown, mouseCursorPosition: point, mouseButton: button),
                   let up = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: point, mouseButton: button) else { throw LabError.message("无法创建桌面点击") }
-            keyboardFocus = nil
-            clickedWindow = windowAt(point)
             for event in [down, up] {
                 event.flags = []
                 event.setIntegerValueField(.mouseEventClickState, value: 1)
                 event.post(tap: .cghidEventTap)
-            }
-            // The click may still be activating the app. Bind a token to this exact AX window,
-            // then verify its actual frontmost/focused status again on every keyboard event.
-            var pid: pid_t = 0
-            if let window = clickedWindow, AXUIElementGetPid(window, &pid) == .success {
-                keyboardFocus = (pid, window, UUID().uuidString)
             }
         case "scroll":
             guard let dx = input.dx, let dy = input.dy,
@@ -378,7 +337,7 @@ final class HostDisplayPointer {
             event.post(tap: .cghidEventTap)
         default: throw LabError.message("不支持的桌面输入")
         }
-        return state
+        return currentState
     }
 }
 
