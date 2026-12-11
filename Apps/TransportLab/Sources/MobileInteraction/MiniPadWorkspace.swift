@@ -175,10 +175,12 @@ struct MiniPadWorkspace<Video: View>: View {
                 } else {
                     controlsLayer(metrics: metrics, safeBottom: effectiveSafeBottom)
                         .frame(width: size.width, height: size.height, alignment: .topLeading)
+                        .environment(\.colorScheme, .dark)
                 }
 
                 // Layer 4: Overlays
                 overlaysLayer(metrics: metrics, winRect: winRect, safeTop: effectiveSafeTop, safeBottom: effectiveSafeBottom)
+                    .environment(\.colorScheme, .dark)
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .clipped()
@@ -433,7 +435,8 @@ struct MiniPadWorkspace<Video: View>: View {
     private func innerPortraitPanel(metrics: MiniPadLayoutMetrics) -> some View {
         let panelShape = RoundedRectangle(cornerRadius: metrics.panelCornerRadius, style: .continuous)
         return ZStack(alignment: .topLeading) {
-            Color.clear
+            panelShape
+                .fill(Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.35))
                 .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
                 .miniPadGlass(panelShape)
                 .offset(x: metrics.panelRect.minX, y: metrics.panelRect.minY)
@@ -496,7 +499,17 @@ struct MiniPadWorkspace<Video: View>: View {
             .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
             .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
 
-            Color.clear
+            sheetShape
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.169, green: 0.180, blue: 0.212).opacity(0.68),
+                            Color(red: 0.090, green: 0.098, blue: 0.122).opacity(0.78)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
                 .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
                 .miniPadGlass(sheetShape)
                 .overlay(alignment: .bottom) {
@@ -634,7 +647,17 @@ struct MiniPadWorkspace<Video: View>: View {
             style: .continuous
         )
         return ZStack(alignment: .topLeading) {
-            Color.clear
+            sheetShape
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.169, green: 0.180, blue: 0.212).opacity(0.68),
+                            Color(red: 0.090, green: 0.098, blue: 0.122).opacity(0.78)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
                 .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
                 .miniPadGlass(sheetShape)
                 .offset(x: metrics.panelRect.minX, y: metrics.panelRect.minY)
