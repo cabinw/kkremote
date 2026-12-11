@@ -164,7 +164,7 @@ struct IOSLabView: View {
             if !loading && awaitingResumeCatalog { restoreViewing(from:model.remoteWindows) }
         }
         .onChange(of: model.track.map(ObjectIdentifier.init)) { _, _ in edgeAppearance.bind(model.track);sampleVisibleEdge() }
-        .onChange(of: viewport.geometry.contentRect) { _, _ in sampleVisibleEdge() }
+        .onChange(of: viewport.geometry.contentRect) { _, _ in if !showsMiniPadWorkspace { sampleVisibleEdge() } }
         .onChange(of: videoSourceSize) { _, _ in sampleVisibleEdge() }
         .onChange(of: workspaceSourceSize, initial: true) { _, size in
             snapshotController.sourceAspect = size.height > 0 ? size.width / size.height : nil
@@ -476,15 +476,28 @@ struct IOSLabView: View {
                     // Host aspect-fits at the encoded canvas origin; remove only
                     // known padding. The same source-point geometry drives touch mapping.
                     let size = geometry.contentSize
-                    let scale = max(size.width/videoSourceSize.width,size.height/videoSourceSize.height)
-                    let rendererSize = geometry.pixelExact ? size : CGSize(width:videoSourceSize.width*scale,height:videoSourceSize.height*scale)
-                    ColorManagedVideo(track:track,desktopColors:(isPhone || usesDuoLayout || usesMiniPad) && desktopColors).id((isPhone || usesDuoLayout || usesMiniPad) && desktopColors)
-                        .environment(\.miniPadSnapshotController, snapshotController)
-                        .frame(width:rendererSize.width,height:rendererSize.height)
-                        .frame(width:size.width,height:size.height,alignment:.topLeading).clipped()
-                        // HEVC is opaque: the captured macOS corner surround cannot
-                        // reveal the App background until the window silhouette is clipped.
-                        .clipShape(RoundedRectangle(cornerRadius:isPhone && !usesDuoLayout && !usesMiniPad && model.selectedRemoteWindow != nil ? 20*size.width/workspaceSourceSize.width:0,style:.continuous))
+                    if showsMiniPadWorkspace {
+                        let baseContentSize = CGSize(width: size.width / geometry.zoom, height: size.height / geometry.zoom)
+                        let baseScale = max(baseContentSize.width / videoSourceSize.width, baseContentSize.height / videoSourceSize.height)
+                        let baseRendererSize = CGSize(width: videoSourceSize.width * baseScale, height: videoSourceSize.height * baseScale)
+                        ColorManagedVideo(track: track, desktopColors: (isPhone || usesDuoLayout || usesMiniPad) && desktopColors, resamplesToSurfaceSize: false)
+                            .id((isPhone || usesDuoLayout || usesMiniPad) && desktopColors)
+                            .environment(\.miniPadSnapshotController, snapshotController)
+                            .frame(width: baseRendererSize.width, height: baseRendererSize.height)
+                            .frame(width: baseContentSize.width, height: baseContentSize.height, alignment: .topLeading).clipped()
+                            .scaleEffect(geometry.zoom, anchor: .topLeading)
+                            .frame(width: size.width, height: size.height, alignment: .topLeading)
+                    } else {
+                        let scale = max(size.width/videoSourceSize.width,size.height/videoSourceSize.height)
+                        let rendererSize = geometry.pixelExact ? size : CGSize(width:videoSourceSize.width*scale,height:videoSourceSize.height*scale)
+                        ColorManagedVideo(track:track,desktopColors:(isPhone || usesDuoLayout || usesMiniPad) && desktopColors).id((isPhone || usesDuoLayout || usesMiniPad) && desktopColors)
+                            .environment(\.miniPadSnapshotController, snapshotController)
+                            .frame(width:rendererSize.width,height:rendererSize.height)
+                            .frame(width:size.width,height:size.height,alignment:.topLeading).clipped()
+                            // HEVC is opaque: the captured macOS corner surround cannot
+                            // reveal the App background until the window silhouette is clipped.
+                            .clipShape(RoundedRectangle(cornerRadius:isPhone && !usesDuoLayout && !usesMiniPad && model.selectedRemoteWindow != nil ? 20*size.width/workspaceSourceSize.width:0,style:.continuous))
+                    }
                 })
                 .allowsHitTesting(hasVideo)
                 .opacity(hasVideo ? 1 : 0)

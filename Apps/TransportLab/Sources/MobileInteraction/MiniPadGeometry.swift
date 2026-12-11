@@ -59,7 +59,7 @@ struct MiniPadLayoutMetrics: Equatable {
             self.rowsRect = CGRect(x: 0, y: rowsTop, width: W, height: rowsHeight)
             self.trackpadRect = CGRect(x: 12, y: rowsTop, width: W - 24, height: rowsHeight)
             self.dockBandRect = .zero
-            self.windowRectExpanded = CGRect(x: 0, y: 0, width: W, height: max(120, panelTop))
+            self.windowRectExpanded = CGRect(x: 0, y: 0, width: W, height: max(120, toolbar.minY - 6))
             self.windowRectCollapsed = CGRect(x: 0, y: 0, width: W, height: H)
         } else if H >= W {
             self.form = .innerPortrait
@@ -77,10 +77,14 @@ struct MiniPadLayoutMetrics: Equatable {
             self.stripRect = .zero
             self.rowsRect = CGRect(x: 0, y: rowsTop, width: W, height: rowsHeight)
             self.trackpadRect = CGRect(x: 20 * NS, y: rowsTop, width: W - 40 * NS, height: rowsHeight)
-            let dockTop = rowsTop + rowsHeight + 6
-            self.dockBandRect = CGRect(x: 10, y: dockTop, width: W - 20, height: max(40, (H - max(8, safeBottom)) - dockTop))
-            self.toolbarRect = CGRect(x: 10, y: panelTop - 10 - 44, width: W - 20, height: 44)
-            self.windowRectExpanded = CGRect(x: 0, y: 0, width: W, height: max(120, panelTop))
+            let dockHeight: CGFloat = 46
+            let spaceBelowRows = H - (rowsTop + rowsHeight)
+            let centeredDockTop = rowsTop + rowsHeight + (spaceBelowRows - dockHeight) / 2
+            let dockTop = max(rowsTop + rowsHeight + 12, min(centeredDockTop, H - 8 - dockHeight))
+            self.dockBandRect = CGRect(x: 10, y: dockTop, width: W - 20, height: dockHeight)
+            let toolbar = CGRect(x: 10, y: panelTop - 10 - 44, width: W - 20, height: 44)
+            self.toolbarRect = toolbar
+            self.windowRectExpanded = CGRect(x: 0, y: 0, width: W, height: max(120, toolbar.minY - 8))
             self.windowRectCollapsed = CGRect(x: 0, y: 0, width: W, height: H)
         } else {
             self.form = .innerLandscape
@@ -97,11 +101,12 @@ struct MiniPadLayoutMetrics: Equatable {
             self.panelRect = panel
             self.panelCornerRadius = 26
             self.stripRect = .zero
-            self.toolbarRect = CGRect(x: 22, y: panel.minY - 54, width: W - 44, height: 44)
+            let toolbar = CGRect(x: 22, y: panel.minY - 54, width: W - 44, height: 44)
+            self.toolbarRect = toolbar
             self.rowsRect = CGRect(x: 0, y: panel.minY + topPad, width: W, height: rowsHeight)
             self.trackpadRect = CGRect(x: 22, y: panel.minY + topPad, width: W - 44, height: rowsHeight)
             self.dockBandRect = .zero
-            self.windowRectExpanded = CGRect(x: 0, y: 0, width: W, height: max(120, panel.minY))
+            self.windowRectExpanded = CGRect(x: 0, y: 0, width: W, height: max(120, toolbar.minY - 8))
             self.windowRectCollapsed = CGRect(x: 0, y: 0, width: W, height: H)
         }
     }

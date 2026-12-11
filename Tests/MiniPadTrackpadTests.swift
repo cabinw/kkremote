@@ -99,16 +99,19 @@ struct MiniPadTrackpadTests {
         check(m.begin([left], at: 1), [])
         check(m.move(id: left.id, to: CGPoint(x: 42, y: 106), at: 1.02, canPan: true),
               [.pan(CGPoint(x: 12, y: 6))])
-        // The second finger lands during an established pan and starts the first scroll immediately.
+        // The second finger lands during an established pan and starts scroll when it moves.
         check(m.begin([right], at: 1.04), [])
-        check(m.move(id: left.id, to: CGPoint(x: 55, y: 120), at: 1.05, canPan: true), [])
+        check(m.move(id: left.id, to: CGPoint(x: 44, y: 108), at: 1.05, canPan: true), [])
         for count in 0..<3 {
             let time = 1.2 + Double(count)
             if count > 0 { check(m.begin([right], at: time), []) }
             check(m.move(id: right.id, to: CGPoint(x: 210, y: 86), at: time + 0.1, canPan: true),
                   [.scroll(CGPoint(x: 10, y: -14))])
             check(m.end([right.id], at: time + 0.2), [.scrollEnd])
-            check(m.move(id: left.id, to: CGPoint(x: 42 + 10 * count, y: 115), at: time + 0.3, canPan: true), [])
+            // Lifting right allows the resting left finger to resume panning without lifting.
+            let targetX = CGFloat(44 + 10 * (count + 1))
+            check(m.move(id: left.id, to: CGPoint(x: targetX, y: 108), at: time + 0.3, canPan: true),
+                  [.pan(CGPoint(x: 10, y: 0))])
         }
         check(m.end([left.id], at: 4), [])
         check(m.begin([left], at: 5), [])
@@ -125,7 +128,8 @@ struct MiniPadTrackpadTests {
         check(m.move(id: 1, to: CGPoint(x: 215, y: 108), at: 1.5), [.scroll(CGPoint(x: 15, y: 8))])
         check(m.move(id: 1, to: CGPoint(x: 213, y: 103), at: 1.6), [.scroll(CGPoint(x: -2, y: -5))])
         check(m.end([2], at: 1.7), [.scrollEnd])
-        check(m.move(id: 1, to: CGPoint(x: 215, y: 131), at: 1.8), [])
+        // Lifting left allows right to immediately continue moving the pointer without lifting.
+        check(m.move(id: 1, to: CGPoint(x: 215, y: 131), at: 1.8), [.move(CGPoint(x: 2, y: 28))])
         check(m.end([1], at: 1.9), [])
         check(m.begin([left], at: 2), [])
         check(m.begin([right], at: 2.1), [])
@@ -167,10 +171,10 @@ struct MiniPadTrackpadTests {
         var m = Machine()
         check(m.begin([right], at: 1), [])
         check(m.move(id: right.id, to: CGPoint(x: 210, y: 100), at: 1.05), [.move(CGPoint(x: 10, y: 0))])
-        // A stationary first stroke must also leave the anchor ready for the next one.
+        // A stationary first stroke must also leave the right finger free to point and ready for the next zoom.
         check(m.begin([left], at: 1.1), [])
         check(m.end([left.id], at: 1.15), [])
-        check(m.move(id: right.id, to: CGPoint(x: 215, y: 114), at: 1.9), [])
+        check(m.move(id: right.id, to: CGPoint(x: 215, y: 114), at: 1.3), [.move(CGPoint(x: 5, y: 14))])
         for stroke in 0..<3 {
             let time = 2.0 + Double(stroke)
             let finger = Machine.Contact(id: 10 + stroke, zone: .auxiliary, position: left.position)
@@ -240,8 +244,8 @@ struct MiniPadTrackpadTests {
         check(m.begin([right], at: 1.4), [])
         check(m.move(id: right.id, to: CGPoint(x: 200, y: 118), at: 1.5), [.scroll(CGPoint(x: 0, y: 18))])
         check(m.end([left.id], at: 1.6), [.scrollEnd])
-        // The previous driver stays down and becomes the quiet anchor for zoom.
-        check(m.move(id: right.id, to: CGPoint(x: 202, y: 136), at: 1.8), [])
+        // The previous driver stays down and resumes pointing without lifting, while still anchoring zoom.
+        check(m.move(id: right.id, to: CGPoint(x: 202, y: 136), at: 1.8), [.move(CGPoint(x: 2, y: 18))])
         check(m.begin([left], at: 2), [])
         check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 2.1), [.zoom(2)])
         check(m.end([right.id], at: 2.2), [])
@@ -325,6 +329,86 @@ struct MiniPadTrackpadTests {
         }
     }
 
+    static func zoomHandsOffToScrollWhileBothDown() {
+        var m = Machine()
+        check(m.begin([right], at: 1), [])
+        check(m.begin([left], at: 1.2), [])
+        check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 1.3), [.zoom(2)])
+        // Tiny anchor creep while left keeps zooming must be ignored (drift cancellation).
+        for step in 1...10 {
+            let moveBoth = [
+                Machine.Movement(id: left.id, position: CGPoint(x: 30, y: CGFloat(-40 - step * 4)), time: 1.3 + Double(step) * 0.01),
+                Machine.Movement(id: right.id, position: CGPoint(x: 200 + CGFloat(step), y: 100), time: 1.3 + Double(step) * 0.01)
+            ]
+            let expected = pow(2, CGFloat(4) / 140)
+            check(m.move(moveBoth), [.zoom(expected)])
+        }
+        // Now left rests and right moves > 12 pt -> hands off cleanly to scroll without lifting.
+        check(m.move(id: right.id, to: CGPoint(x: 225, y: 112), at: 1.5),
+              [.scroll(CGPoint(x: 15, y: 12))])
+        check(m.move(id: right.id, to: CGPoint(x: 230, y: 117), at: 1.6),
+              [.scroll(CGPoint(x: 5, y: 5))])
+        check(m.end([left.id, right.id], at: 1.7), [.scrollEnd])
+    }
+
+    static func scrollHandsOffToZoomWhileBothDown() {
+        var m = Machine()
+        check(m.begin([left], at: 1), [])
+        check(m.begin([right], at: 1.2), [])
+        check(m.move(id: right.id, to: CGPoint(x: 212, y: 110), at: 1.3), [.scroll(CGPoint(x: 12, y: 10))])
+        // Right rests, left moves vertically > 12 pt -> ends scroll and hands off to zoom without lifting.
+        check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 1.4), [.scrollEnd, .zoom(2)])
+        check(m.move(id: left.id, to: CGPoint(x: 30, y: 100), at: 1.5), [.zoom(0.5)])
+        check(m.end([left.id, right.id], at: 1.6), [])
+    }
+
+    static func zoomLiftLeftContinuesPointerWithoutDragOrClick() {
+        var m = Machine()
+        check(m.begin([right], at: 1), [])
+        check(m.begin([left], at: 1.5), [])
+        check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 1.6), [.zoom(2)])
+        check(m.end([left.id], at: 1.7), [])
+        // Immediate slide on right moves pointer (no click on lift, no accidental drag even though right downAt was 1.0).
+        check(m.move(id: right.id, to: CGPoint(x: 210, y: 105), at: 1.8), [.move(CGPoint(x: 10, y: 5))])
+        check(m.end([right.id], at: 1.9), [])
+    }
+
+    static func scrollLiftRightContinuesPanWithoutLift() {
+        var m = Machine()
+        check(m.begin([left], at: 1), [])
+        check(m.begin([right], at: 1.2), [])
+        check(m.move(id: right.id, to: CGPoint(x: 215, y: 110), at: 1.3), [.scroll(CGPoint(x: 15, y: 10))])
+        check(m.end([right.id], at: 1.4), [.scrollEnd])
+        // Left stays down and immediately pans without lifting when canPan is true.
+        check(m.move(id: left.id, to: CGPoint(x: 42, y: 106), at: 1.5, canPan: true), [.pan(CGPoint(x: 12, y: 6))])
+        check(m.end([left.id], at: 1.6), [])
+    }
+
+    static func scrollLiftLeftContinuesPointerWithoutDragOrClick() {
+        var m = Machine()
+        check(m.begin([right], at: 1), [])
+        check(m.begin([left], at: 1.5), [])
+        check(m.move(id: right.id, to: CGPoint(x: 215, y: 110), at: 1.6), [.scroll(CGPoint(x: 15, y: 10))])
+        check(m.end([left.id], at: 1.7), [.scrollEnd])
+        // Right stays down and immediately moves pointer without click or drag.
+        check(m.move(id: right.id, to: CGPoint(x: 225, y: 115), at: 1.8), [.move(CGPoint(x: 10, y: 5))])
+        check(m.end([right.id], at: 1.9), [])
+    }
+
+    static func twoFingerDelayedSecondTouchStillChoosesEitherDriver() {
+        var m = Machine()
+        check(m.begin([left], at: 1), [])
+        check(m.begin([right], at: 1.6), [])
+        // Earlier left finger can still win choosingDriver long after simultaneousInterval.
+        check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 1.7), [.zoom(2)])
+        check(m.end([left.id, right.id], at: 1.8), [])
+
+        check(m.begin([right], at: 2), [])
+        check(m.begin([left], at: 2.6), [])
+        check(m.move(id: right.id, to: CGPoint(x: 214, y: 106), at: 2.7), [.scroll(CGPoint(x: 14, y: 6))])
+        check(m.end([left.id, right.id], at: 2.8), [.scrollEnd])
+    }
+
     static func main() {
         layout()
         tapsAndMovement()
@@ -343,6 +427,12 @@ struct MiniPadTrackpadTests {
         interruptedChord()
         dragSelection()
         ambiguousTouches()
+        zoomHandsOffToScrollWhileBothDown()
+        scrollHandsOffToZoomWhileBothDown()
+        zoomLiftLeftContinuesPointerWithoutDragOrClick()
+        scrollLiftRightContinuesPanWithoutLift()
+        scrollLiftLeftContinuesPointerWithoutDragOrClick()
+        twoFingerDelayedSecondTouchStillChoosesEitherDriver()
         print("Mini pad panel geometry and gesture tests passed")
     }
 }

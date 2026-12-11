@@ -103,10 +103,94 @@ struct MiniPadPanMotionTests {
         precondition(m.drag(by: CGPoint(x: 100, y: 0), at: 0.24) == .zero)
     }
 
+    static func oneEuroFilterAndSmoothers() {
+        var oneEuro = MiniPadOneEuroFilter(minCutoff: 3.5, beta: 0.025)
+        precondition(close(oneEuro.filter(10, at: 1.0), 10))
+        precondition(close(oneEuro.filter(.nan, at: 1.1), 10))
+        precondition(close(oneEuro.filter(.infinity, at: 1.2), 10))
+        oneEuro.reset()
+        precondition(close(oneEuro.filter(4, at: 2.0), 4))
+
+        // +-1 pt high-frequency capacitive thumb tremor is strongly damped.
+        var panSmoother = MiniPadPanSmoother()
+        var tremorExcursion: CGFloat = 0
+        var tremorPos = CGPoint.zero
+        let tremorPattern: [CGPoint] = [
+            CGPoint(x: 1, y: -1), CGPoint(x: -1, y: 1),
+            CGPoint(x: -1, y: 1), CGPoint(x: 1, y: -1)
+        ]
+        for i in 0..<40 {
+            let delta = tremorPattern[i % tremorPattern.count]
+            let d = panSmoother.filter(delta: delta, at: Double(i + 1) / 120.0)
+            tremorPos.x += d.x
+            tremorPos.y += d.y
+            tremorExcursion = max(tremorExcursion, hypot(tremorPos.x, tremorPos.y))
+        }
+        precondition(tremorExcursion < 0.2, "Thumb +-1 pt tremor must be damped, got \(tremorExcursion)")
+
+        // Steady directional drag & fast flick preserve travel with near-zero lag.
+        panSmoother.reset()
+        var total = CGPoint.zero
+        for i in 1...60 {
+            let d = panSmoother.filter(delta: CGPoint(x: 8, y: -4), at: Double(i) / 120.0)
+            total.x += d.x
+            total.y += d.y
+        }
+        precondition(total.x > 460 && total.x <= 480.1, "Steady drag X travel preserved, got \(total.x)")
+        precondition(total.y < -230 && total.y >= -240.1, "Steady drag Y travel preserved, got \(total.y)")
+
+        // Zoom smoother: tracks steady zoom-in, never wobbles when holding still with +-1 pt tremor,
+        // and reverses cleanly past hysteresis.
+        var zoomSmoother = MiniPadZoomSmoother()
+        precondition(zoomSmoother.filter(factor: 0, at: 0.1) == nil)
+        precondition(zoomSmoother.filter(factor: .nan, at: 0.2) == nil)
+
+        var scale: CGFloat = 1.0
+        for i in 1...60 {
+            let factor = pow(2, (140.0 / 60.0) / 140.0)
+            if let smoothed = zoomSmoother.filter(factor: factor, at: Double(i) / 120.0) {
+                precondition(smoothed >= 1.0, "Steady zoom-in must remain monotonic")
+                scale *= smoothed
+            }
+        }
+        precondition(scale > 1.75 && scale < 2.05, "Zoom-in progresses smoothly, got \(scale)")
+
+        // Settle then apply +-1.0 pt tremor: must never wobble +/- back and forth.
+        var t = 61.0 / 120.0
+        for _ in 1...30 {
+            if let smoothed = zoomSmoother.filter(factor: 1.0, at: t) {
+                precondition(smoothed >= 1.0, "Settling zoom-in must remain monotonic")
+                scale *= smoothed
+            }
+            t += 1.0 / 120.0
+        }
+        precondition(scale > 1.95 && scale < 2.02, "Zoom-in converges to ~2x, got \(scale)")
+        for i in 1...30 {
+            let jitterPt: CGFloat = i.isMultiple(of: 2) ? 1.0 : -1.0
+            let jitterFactor = pow(2, jitterPt / 140.0)
+            if let out = zoomSmoother.filter(factor: jitterFactor, at: t) {
+                precondition(out >= 1.0, "Holding still with +-1 pt jitter must not reverse zoom: \(out)")
+            }
+            t += 1.0 / 120.0
+        }
+
+        // Intentional reversal past hysteresis zooms back down.
+        let beforeReverse = scale
+        for _ in 1...20 {
+            let downFactor = pow(2, -2.0 / 140.0)
+            if let out = zoomSmoother.filter(factor: downFactor, at: t) {
+                scale *= out
+            }
+            t += 1.0 / 120.0
+        }
+        precondition(scale < beforeReverse * 0.9, "Intentional zoom reversal must zoom back out")
+    }
+
     static func main() {
         precisionAndRange()
         timing()
         interruptionAndEdges()
+        oneEuroFilterAndSmoothers()
         print("Mini Pad pan gain, release velocity, frame timing and interruption tests passed")
     }
 }

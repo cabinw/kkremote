@@ -14,12 +14,13 @@ struct MiniPadPanelLayout {
     let primary: CGRect
 
     init(bounds: CGRect) {
-        let gap = min(10, bounds.width)
-        let usable = bounds.width - gap
+        let width = max(0, bounds.width)
+        let gap = min(10, width)
+        let usable = width - gap
         let ratio = (1 + sqrt(CGFloat(5))) / 2
         let leftWidth = usable / (1 + ratio)
-        auxiliary = CGRect(x: bounds.minX, y: bounds.minY, width: leftWidth, height: bounds.height)
-        primary = CGRect(x: auxiliary.maxX + gap, y: bounds.minY, width: usable - leftWidth, height: bounds.height)
+        auxiliary = CGRect(x: bounds.minX, y: bounds.minY, width: leftWidth, height: max(0, bounds.height))
+        primary = CGRect(x: auxiliary.maxX + gap, y: bounds.minY, width: usable - leftWidth, height: max(0, bounds.height))
     }
 
     func zone(at point: CGPoint) -> MiniPadZone? {
@@ -48,16 +49,21 @@ struct MiniPadGestureMachine {
         let time: TimeInterval
     }
 
-    private enum Mode { case pending, held, choosingDriver, pointer, panning, dragging, scrolling, zooming, suppressed }
+    private enum Mode { case pending, choosingDriver, pointer, panning, dragging, scrolling, zooming, suppressed }
     private var mode = Mode.pending
     var isPanning: Bool { mode == .panning }
     private var allowsTap = true
     private var active: Set<Int> = []
     private var anchor: Contact?
     private var driver: Contact?
+    private var anchorLast = CGPoint.zero
+    private var driverLast = CGPoint.zero
+    private var anchorOrigin = CGPoint.zero
     private var last = CGPoint.zero
     private var downAt: TimeInterval = 0
+    private var simultaneousChord = false
     private let slop: CGFloat = 5
+    private let handoffSlop: CGFloat = 12
     private let hold: TimeInterval = 0.30
     private let simultaneousInterval: TimeInterval = 0.05
 
@@ -70,23 +76,27 @@ struct MiniPadGestureMachine {
         if anchor == nil {
             allowsTap = !stoppingMomentum
             anchor = contacts[0]
+            anchorLast = contacts[0].position
+            anchorOrigin = contacts[0].position
             last = contacts[0].position
             downAt = time
+            simultaneousChord = false
             guard contacts.count > 1 else { return [] }
         }
         guard let resting = anchor, let next = contacts.last, driver == nil,
               resting.zone != next.zone else { return suppress() }
 
         // A second contact can take over from single-finger pointing or dragging.
-        // Release the remote mouse before accepting any zoom input.
+        // Release the remote mouse before accepting any zoom or scroll input.
         let releases = finish(cancelled: true)
-        let nearSimultaneous = mode == .pending && time - downAt <= simultaneousInterval
-        if nearSimultaneous {
-            anchor = Contact(id: resting.id, zone: resting.zone, position: last)
-        }
+        simultaneousChord = time - downAt <= simultaneousInterval
+        anchor = Contact(id: resting.id, zone: resting.zone, position: anchorLast)
         driver = next
-        mode = nearSimultaneous ? .choosingDriver : .pending
+        driverLast = next.position
+        anchorOrigin = anchorLast
         last = next.position
+        allowsTap = false
+        mode = .choosingDriver
         return releases
     }
 
@@ -95,64 +105,135 @@ struct MiniPadGestureMachine {
     }
 
     mutating func move(_ movements: [Movement], canPan: Bool = false) -> [Action] {
-        guard mode != .suppressed, mode != .held, let first = anchor else { return [] }
+        guard mode != .suppressed, let first = anchor else { return [] }
+
         if mode == .choosingDriver, let second = driver {
-            // UIKit delivers moved touches as a Set. Compare the whole event before
-            // choosing roles so stationary-finger jitter or Set order cannot win.
-            func intent(_ contact: Contact) -> CGFloat {
-                guard let update = movements.first(where: { $0.id == contact.id }) else { return 0 }
-                let dx = update.position.x - contact.position.x
-                let dy = update.position.y - contact.position.y
+            // UIKit delivers moved touches as a Set. Update both contacts first and
+            // compare intent so stationary-finger jitter or Set order cannot win.
+            if let aUpdate = movements.first(where: { $0.id == first.id }) {
+                anchorLast = aUpdate.position
+            }
+            if let bUpdate = movements.first(where: { $0.id == second.id }) {
+                driverLast = bUpdate.position
+            }
+            func intent(_ contact: Contact, _ current: CGPoint) -> CGFloat {
+                let dx = current.x - contact.position.x
+                let dy = current.y - contact.position.y
                 return contact.zone == .primary ? hypot(dx, dy) : abs(dy)
             }
-            let a = intent(first), b = intent(second)
+            let a = intent(first, anchorLast), b = intent(second, driverLast)
             guard max(a, b) > slop else { return [] }
-            if a > b || (a == b && first.zone == .primary) {
+
+            let anchorWins = a > b || (a == b && simultaneousChord && first.zone == .primary)
+            if anchorWins {
                 anchor = second
                 driver = first
+                let temp = anchorLast
+                anchorLast = driverLast
+                driverLast = temp
             }
-            mode = .pending
+            anchorOrigin = anchorLast
+            guard let winner = driver else { return [] }
+            last = driverLast
+            let delta = CGPoint(x: driverLast.x - winner.position.x, y: driverLast.y - winner.position.y)
+            if winner.zone == .auxiliary {
+                mode = .zooming
+                return delta.y == 0 ? [] : [.zoom(pow(2, -delta.y / 140))]
+            } else {
+                mode = .scrolling
+                return delta == .zero ? [] : [.scroll(delta)]
+            }
         }
-        guard let contact = driver ?? anchor,
-              let update = movements.first(where: { $0.id == contact.id }) else { return [] }
+
+        if let second = driver, mode == .zooming || mode == .scrolling {
+            let prevAnchorLast = anchorLast
+            var anchorStep: CGFloat = 0
+            if let aUpdate = movements.first(where: { $0.id == first.id }) {
+                anchorLast = aUpdate.position
+                let adx = anchorLast.x - prevAnchorLast.x
+                let ady = anchorLast.y - prevAnchorLast.y
+                anchorStep = first.zone == .primary ? hypot(adx, ady) : abs(ady)
+            }
+            let prevDriverLast = driverLast
+            var driverStep: CGFloat = 0
+            var driverMoved = false
+            if let bUpdate = movements.first(where: { $0.id == second.id }) {
+                driverLast = bUpdate.position
+                driverMoved = true
+                let bdx = driverLast.x - prevDriverLast.x
+                let bdy = driverLast.y - prevDriverLast.y
+                driverStep = second.zone == .primary ? hypot(bdx, bdy) : abs(bdy)
+            }
+
+            if driverStep >= 2.5 && anchorStep < 1.5 {
+                anchorOrigin = anchorLast
+            }
+
+            let tdx = anchorLast.x - anchorOrigin.x
+            let tdy = anchorLast.y - anchorOrigin.y
+            let anchorTravel = first.zone == .primary ? hypot(tdx, tdy) : abs(tdy)
+            if anchorTravel > handoffSlop && driverStep < 2.5 && anchorStep > driverStep {
+                let released = finish(cancelled: false)
+                let anchorDelta = CGPoint(x: anchorLast.x - anchorOrigin.x, y: anchorLast.y - anchorOrigin.y)
+                let oldAnchorLast = anchorLast
+                let oldDriverLast = driverLast
+                anchor = Contact(id: second.id, zone: second.zone, position: oldDriverLast)
+                anchorLast = oldDriverLast
+                anchorOrigin = oldDriverLast
+                driver = Contact(id: first.id, zone: first.zone, position: oldAnchorLast)
+                driverLast = oldAnchorLast
+                last = oldAnchorLast
+                if mode == .zooming {
+                    mode = .scrolling
+                    return released + (anchorDelta == .zero ? [] : [.scroll(anchorDelta)])
+                } else {
+                    mode = .zooming
+                    return released + (anchorDelta.y == 0 ? [] : [.zoom(pow(2, -anchorDelta.y / 140))])
+                }
+            }
+
+            guard driverMoved else { return [] }
+            let previous = last
+            last = driverLast
+            let delta = CGPoint(x: last.x - previous.x, y: last.y - previous.y)
+            guard delta != .zero else { return [] }
+            switch mode {
+            case .scrolling: return [.scroll(delta)]
+            case .zooming: return delta.y == 0 ? [] : [.zoom(pow(2, -delta.y / 140))]
+            default: return []
+            }
+        }
+
+        guard driver == nil, let update = movements.first(where: { $0.id == first.id }) else { return [] }
         let previous = last
         last = update.position
-        if driver == nil, contact.zone == .auxiliary, !canPan {
+        anchorLast = update.position
+        if first.zone == .auxiliary, !canPan {
             // While fitted, keep a fresh origin for a later move without losing the anchor.
-            anchor = Contact(id: contact.id, zone: contact.zone, position: last)
+            anchor = Contact(id: first.id, zone: first.zone, position: last)
+            anchorOrigin = last
             mode = .pending
             return []
         }
-        let origin = mode == .pending ? contact.position : previous
+        let origin = mode == .pending ? first.position : previous
         let delta = CGPoint(x: last.x - origin.x, y: last.y - origin.y)
         guard delta != .zero else { return [] }
         if mode == .pending {
-            if driver != nil && contact.zone == .auxiliary {
-                guard abs(delta.y) > slop else { return [] }
-                mode = .zooming
+            guard hypot(delta.x, delta.y) > slop else { return [] }
+            if first.zone == .auxiliary {
+                mode = .panning
+            } else if update.time - downAt >= hold {
+                mode = .dragging
+                return [.drag(.began, .zero), .drag(.changed, delta)]
             } else {
-                guard hypot(delta.x, delta.y) > slop else { return [] }
-                if contact.zone == .auxiliary {
-                    mode = .panning
-                } else if driver != nil {
-                    mode = .scrolling
-                } else if update.time - downAt >= hold {
-                    mode = .dragging
-                    return [.drag(.began, .zero), .drag(.changed, delta)]
-                } else {
-                    mode = .pointer
-                }
+                mode = .pointer
             }
         }
         switch mode {
         case .pointer: return [.move(delta)]
         case .panning: return [.pan(delta)]
         case .dragging: return [.drag(.changed, delta)]
-        case .scrolling: return [.scroll(delta)]
-        case .zooming:
-            // Moving up by 140 pt doubles the local view scale.
-            return delta.y == 0 ? [] : [.zoom(pow(2, -delta.y / 140))]
-        case .pending, .held, .choosingDriver, .suppressed: return []
+        case .pending, .choosingDriver, .scrolling, .zooming, .suppressed: return []
         }
     }
 
@@ -166,18 +247,29 @@ struct MiniPadGestureMachine {
             self = Self()
         } else if cancelled || mode == .suppressed {
             mode = .suppressed
-        } else if mode == .zooming, let driver, active.contains(driver.id) {
-            // Lifting the right thumb frees the moving left finger to pan from here.
-            // Its previous travel was zoom input and must not move the picture again.
-            anchor = Contact(id: driver.id, zone: driver.zone, position: last)
-            self.driver = nil
-            mode = .pending
         } else {
-            // Keep a resting anchor quiet between strokes, including scroll strokes
-            // when the view is magnified. A new finger can use it immediately.
-            if let driver, active.contains(driver.id) { anchor = driver }
+            let survivor: Contact
+            let survivingPosition: CGPoint
+            if let first = anchor, active.contains(first.id) {
+                survivor = first
+                survivingPosition = anchorLast
+            } else if let second = driver, active.contains(second.id) {
+                survivor = second
+                survivingPosition = driverLast
+            } else {
+                mode = .suppressed
+                return result
+            }
+            anchor = Contact(id: survivor.id, zone: survivor.zone, position: survivingPosition)
+            anchorLast = survivingPosition
+            anchorOrigin = survivingPosition
+            last = survivingPosition
             driver = nil
-            mode = .held
+            driverLast = .zero
+            mode = .pending
+            allowsTap = false
+            simultaneousChord = false
+            downAt = time
         }
         return result
     }
@@ -232,6 +324,10 @@ struct MiniPadTrackpad: UIViewRepresentable {
             }
         }
         private var motion = MiniPadPanMotion()
+        private var panSmoother = MiniPadPanSmoother()
+        private var zoomSmoother = MiniPadZoomSmoother()
+        private enum ActiveSmootherKind { case none, pan, zoom, other }
+        private var activeSmootherKind: ActiveSmootherKind = .none
         private var displayLink: CADisplayLink?
         private let outsideTouch = UITapGestureRecognizer()
         private var machine = MiniPadGestureMachine()
@@ -350,10 +446,17 @@ struct MiniPadTrackpad: UIViewRepresentable {
             return false
         }
 
+        private func resetSmoothers() {
+            panSmoother.reset()
+            zoomSmoother.reset()
+            activeSmootherKind = .none
+        }
+
         @objc func cancelTouches() {
             activeTouchIDs.removeAll()
             updateHintVisibility(touching: false)
             stopMotion()
+            resetSmoothers()
             dispatch(machine.cancelAll())
         }
 
@@ -390,6 +493,7 @@ struct MiniPadTrackpad: UIViewRepresentable {
             let time = event?.timestamp ?? ProcessInfo.processInfo.systemUptime
             let stoppingMomentum = displayLink != nil
             stopMotion()
+            resetSmoothers()
             motion.begin(at: time)
             dispatch(machine.begin(contacts, at: time, stoppingMomentum: stoppingMomentum))
         }
@@ -403,13 +507,12 @@ struct MiniPadTrackpad: UIViewRepresentable {
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            // Account for the release location when no last move event was delivered.
-            touchesMoved(touches, with: event)
             let ids = Set(touches.map(identifier))
             activeTouchIDs.subtract(ids)
             updateHintVisibility(touching: !activeTouchIDs.isEmpty)
             let time = event?.timestamp ?? ProcessInfo.processInfo.systemUptime
             let wasPanning = machine.isPanning
+            resetSmoothers()
             dispatch(machine.end(ids, at: time))
             guard !machine.isPanning else { return } // Only the panning finger's lift can start a coast.
             if wasPanning, actions.canPan, !UIAccessibility.isReduceMotionEnabled, motion.release(at: time) {
@@ -427,19 +530,34 @@ struct MiniPadTrackpad: UIViewRepresentable {
             activeTouchIDs.subtract(ids)
             updateHintVisibility(touching: !activeTouchIDs.isEmpty)
             stopMotion()
+            resetSmoothers()
             dispatch(machine.end(ids, at: event?.timestamp ?? ProcessInfo.processInfo.systemUptime,
                                  cancelled: true))
         }
 
         private func dispatch(_ events: [MiniPadGestureMachine.Action], at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
             for event in events {
+                let nextKind: ActiveSmootherKind
+                switch event {
+                case .pan: nextKind = .pan
+                case .zoom: nextKind = .zoom
+                case .move, .click, .scroll, .scrollEnd, .drag: nextKind = .other
+                }
+                if nextKind != activeSmootherKind {
+                    if activeSmootherKind == .pan || nextKind == .pan { panSmoother.reset() }
+                    if activeSmootherKind == .zoom || nextKind == .zoom { zoomSmoother.reset() }
+                    activeSmootherKind = nextKind
+                }
                 switch event {
                 case let .move(delta): actions.onMove(delta)
-                case let .pan(delta): _ = actions.onPan(motion.drag(by: delta, at: time))
+                case let .pan(delta):
+                    let smoothed = panSmoother.filter(delta: delta, at: time)
+                    if smoothed != .zero { _ = actions.onPan(motion.drag(by: smoothed, at: time)) }
                 case .click: actions.onClick()
                 case let .scroll(delta): actions.onScroll(delta)
                 case .scrollEnd: actions.onScrollEnd()
-                case let .zoom(factor): actions.onZoom(factor)
+                case let .zoom(factor):
+                    if let smoothed = zoomSmoother.filter(factor: factor, at: time) { actions.onZoom(smoothed) }
                 case let .drag(phase, delta): actions.onDrag(phase, delta)
                 }
             }

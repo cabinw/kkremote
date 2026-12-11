@@ -326,8 +326,9 @@ extension EnvironmentValues {
 final class VideoSurface: UIView {
     let videoLayer: AVSampleBufferDisplayLayer
     private let renderer:SampleBufferRenderer
-    init(renderer: SampleBufferRenderer, desktopColors:Bool = false) {
-        self.renderer=renderer;videoLayer = renderer.layer; super.init(frame: .zero)
+    var resamplesToSurfaceSize: Bool
+    init(renderer: SampleBufferRenderer, desktopColors:Bool = false, resamplesToSurfaceSize: Bool = true) {
+        self.renderer=renderer;self.resamplesToSurfaceSize=resamplesToSurfaceSize;videoLayer = renderer.layer; super.init(frame: .zero)
         // Explicitly request the same HDR display range for native video and
         // the sampled window edge; this does not change source pixel values.
         if #available(iOS 26.0, *) {
@@ -342,7 +343,7 @@ final class VideoSurface: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let scale=window?.screen.scale ?? traitCollection.displayScale
-        renderer.targetPixelSize=CGSize(width:bounds.width*scale,height:bounds.height*scale)
+        renderer.targetPixelSize=resamplesToSurfaceSize ? CGSize(width:bounds.width*scale,height:bounds.height*scale) : nil
         CATransaction.begin();CATransaction.setDisableActions(true)
         videoLayer.contentsScale=scale;videoLayer.frame=bounds;CATransaction.commit()
         if window != nil {
@@ -354,12 +355,14 @@ final class VideoSurface: UIView {
 struct ColorManagedVideo: UIViewRepresentable {
     let track: RTCVideoTrack
     var desktopColors=false
+    var resamplesToSurfaceSize=true
     @Environment(\.miniPadFrameRequest) private var entranceFrameRequest
     @Environment(\.miniPadSnapshotController) private var snapshotController
 
-    init(track: RTCVideoTrack, desktopColors: Bool = false) {
+    init(track: RTCVideoTrack, desktopColors: Bool = false, resamplesToSurfaceSize: Bool = true) {
         self.track = track
         self.desktopColors = desktopColors
+        self.resamplesToSurfaceSize = resamplesToSurfaceSize
     }
     func makeCoordinator() -> SampleBufferRenderer {
         SampleBufferRenderer(imageTransform:desktopColors ? DesktopVideoColor().convert : nil)
@@ -368,12 +371,16 @@ struct ColorManagedVideo: UIViewRepresentable {
         context.coordinator.entranceFrameRequest = entranceFrameRequest
         registerSnapshotController(for: context.coordinator)
         context.coordinator.bind(track)
-        return VideoSurface(renderer: context.coordinator,desktopColors:desktopColors)
+        return VideoSurface(renderer: context.coordinator,desktopColors:desktopColors,resamplesToSurfaceSize:resamplesToSurfaceSize)
     }
     func updateUIView(_ view: VideoSurface, context: Context) {
         context.coordinator.entranceFrameRequest = entranceFrameRequest
         registerSnapshotController(for: context.coordinator)
         context.coordinator.bind(track)
+        if view.resamplesToSurfaceSize != resamplesToSurfaceSize {
+            view.resamplesToSurfaceSize = resamplesToSurfaceSize
+            view.setNeedsLayout()
+        }
     }
     static func dismantleUIView(_ view: VideoSurface, coordinator: SampleBufferRenderer) {
         coordinator.snapshotController?.unregister(owner: coordinator)
