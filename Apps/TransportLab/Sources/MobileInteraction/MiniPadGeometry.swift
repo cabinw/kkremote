@@ -21,7 +21,7 @@ struct MiniPadLayoutMetrics: Equatable {
     let trackpadRect: CGRect
     let dockBandRect: CGRect
     let toolbarRect: CGRect
-    let toolbarButtonRect: CGRect
+    let toolbarHandleRect: CGRect
     let windowRectExpanded: CGRect
     let windowRectCollapsed: CGRect
     let keyHeight: CGFloat
@@ -46,7 +46,8 @@ struct MiniPadLayoutMetrics: Equatable {
             self.keyHeight = kh
             self.rowGap = vg
             let topPad: CGFloat = 12
-            let toolbarHeight: CGFloat = 32
+            let handleWidth: CGFloat = 108
+            let handleHeight: CGFloat = 22
             let bottomPad = max(18, safeBottom)
             let rowsHeight = 4 * kh + 3 * vg
             let rowsTop = H - bottomPad - rowsHeight
@@ -55,8 +56,9 @@ struct MiniPadLayoutMetrics: Equatable {
             self.panelRect = panel
             self.panelCornerRadius = 0
             self.stripRect = .zero
-            self.toolbarRect = CGRect(x: 8, y: panelTop - 6 - toolbarHeight, width: W - 16, height: toolbarHeight)
-            self.toolbarButtonRect = CGRect(x: W - 10 - toolbarHeight, y: panelTop - 6 - toolbarHeight, width: toolbarHeight, height: toolbarHeight)
+            let handleRect = CGRect(x: (W - handleWidth) / 2, y: panelTop - handleHeight, width: handleWidth, height: handleHeight)
+            self.toolbarHandleRect = handleRect
+            self.toolbarRect = CGRect(x: 8, y: handleRect.minY - 2 - 34, width: W - 16, height: 34)
             self.rowsRect = CGRect(x: 0, y: rowsTop, width: W, height: rowsHeight)
             self.trackpadRect = CGRect(x: 12, y: rowsTop, width: W - 24, height: rowsHeight)
             self.dockBandRect = .zero
@@ -83,9 +85,11 @@ struct MiniPadLayoutMetrics: Equatable {
             let centeredDockTop = rowsTop + rowsHeight + (spaceBelowRows - dockHeight) / 2
             let dockTop = max(rowsTop + rowsHeight + 12, min(centeredDockTop, H - 8 - dockHeight))
             self.dockBandRect = CGRect(x: 10, y: dockTop, width: W - 20, height: dockHeight)
-            let toolbarHeight: CGFloat = 36
-            self.toolbarRect = CGRect(x: 10, y: panelTop - 8 - toolbarHeight, width: W - 20, height: toolbarHeight)
-            self.toolbarButtonRect = CGRect(x: W - 12 - toolbarHeight, y: panelTop - 8 - toolbarHeight, width: toolbarHeight, height: toolbarHeight)
+            let handleWidth: CGFloat = 140
+            let handleHeight: CGFloat = 24
+            let handleRect = CGRect(x: (W - handleWidth) / 2, y: panelTop - handleHeight, width: handleWidth, height: handleHeight)
+            self.toolbarHandleRect = handleRect
+            self.toolbarRect = CGRect(x: 10, y: handleRect.minY - 2 - 44, width: W - 20, height: 44)
             self.windowRectExpanded = CGRect(x: 0, y: 0, width: W, height: max(120, panelTop))
             self.windowRectCollapsed = CGRect(x: 0, y: 0, width: W, height: H)
         } else {
@@ -103,9 +107,11 @@ struct MiniPadLayoutMetrics: Equatable {
             self.panelRect = panel
             self.panelCornerRadius = 0
             self.stripRect = .zero
-            let toolbarHeight: CGFloat = 36
-            self.toolbarRect = CGRect(x: 16, y: panel.minY - 8 - toolbarHeight, width: W - 32, height: toolbarHeight)
-            self.toolbarButtonRect = CGRect(x: W - 16 - toolbarHeight, y: panel.minY - 8 - toolbarHeight, width: toolbarHeight, height: toolbarHeight)
+            let handleWidth: CGFloat = 140
+            let handleHeight: CGFloat = 24
+            let handleRect = CGRect(x: (W - handleWidth) / 2, y: panel.minY - handleHeight, width: handleWidth, height: handleHeight)
+            self.toolbarHandleRect = handleRect
+            self.toolbarRect = CGRect(x: 22, y: handleRect.minY - 2 - 44, width: W - 44, height: 44)
             self.rowsRect = CGRect(x: 0, y: panel.minY + topPad, width: W, height: rowsHeight)
             self.trackpadRect = CGRect(x: 22, y: panel.minY + topPad, width: W - 44, height: rowsHeight)
             self.dockBandRect = .zero

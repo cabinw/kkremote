@@ -482,17 +482,25 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     @ViewBuilder
-    private func toolbarToggleButton(metrics: MiniPadLayoutMetrics) -> some View {
-        MiniPadToolbarToggleButton(
+    private func toolbarHandleBar(metrics: MiniPadLayoutMetrics) -> some View {
+        MiniPadToolbarHandleBar(
+            expanded: toolbarExpanded,
             hasActiveState: toolbarHasActiveState,
-            iconSize: currentForm == .outerPortrait || currentForm == .outerLandscape ? 13 : 14.5
-        ) {
-            withAnimation(toolbarToggleAnimation) {
-                toolbarExpanded = true
+            pillWidth: currentForm == .outerPortrait || currentForm == .outerLandscape ? 84 : 108,
+            pillHeight: 6,
+            onToggle: {
+                withAnimation(toolbarToggleAnimation) {
+                    toolbarExpanded.toggle()
+                }
+            },
+            onSetExpanded: { expanded in
+                withAnimation(toolbarToggleAnimation) {
+                    toolbarExpanded = expanded
+                }
             }
-        }
-        .frame(width: metrics.toolbarButtonRect.width, height: metrics.toolbarButtonRect.height)
-        .offset(x: metrics.toolbarButtonRect.minX, y: metrics.toolbarButtonRect.minY)
+        )
+        .frame(width: metrics.toolbarHandleRect.width, height: metrics.toolbarHandleRect.height)
+        .offset(x: metrics.toolbarHandleRect.minX, y: metrics.toolbarHandleRect.minY)
     }
 
     @ViewBuilder
@@ -523,19 +531,14 @@ struct MiniPadWorkspace<Video: View>: View {
                     }
                 },
                 onMore: { showingSessionPanel = true },
-                onArrowFlowerChange: { arrowFlowerState = $0 },
-                onShrink: {
-                    withAnimation(toolbarToggleAnimation) {
-                        toolbarExpanded = false
-                    }
-                }
+                onArrowFlowerChange: { arrowFlowerState = $0 }
             )
             .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
             .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
-            .transition(.scale(scale: 0.92, anchor: .trailing).combined(with: .opacity))
-        } else {
-            toolbarToggleButton(metrics: metrics)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+
+        toolbarHandleBar(metrics: metrics)
     }
 
     private func innerPortraitPanel(metrics: MiniPadLayoutMetrics) -> some View {
@@ -724,19 +727,14 @@ struct MiniPadWorkspace<Video: View>: View {
                             outerCollapsed = true
                         }
                     },
-                    onArrowFlowerChange: { arrowFlowerState = $0 },
-                    onShrink: {
-                        withAnimation(toolbarToggleAnimation) {
-                            toolbarExpanded = false
-                        }
-                    }
+                    onArrowFlowerChange: { arrowFlowerState = $0 }
                 )
                 .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
                 .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
-                .transition(.scale(scale: 0.92, anchor: .trailing).combined(with: .opacity))
-            } else {
-                toolbarToggleButton(metrics: metrics)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+
+            toolbarHandleBar(metrics: metrics)
         }
     }
 
@@ -967,7 +965,7 @@ struct MiniPadWorkspace<Video: View>: View {
         }
 
         if queuedKeyCount > 0 {
-            let expandedTop = (toolbarExpanded && !metrics.toolbarRect.isEmpty) ? metrics.toolbarRect.minY : metrics.panelRect.minY
+            let expandedTop = toolbarExpanded ? metrics.toolbarRect.minY : metrics.toolbarHandleRect.minY
             let anchorY = activeCollapsed
                 ? (metrics.screenSize.height - max(14, safeBottom) - 74)
                 : (expandedTop - 24)
