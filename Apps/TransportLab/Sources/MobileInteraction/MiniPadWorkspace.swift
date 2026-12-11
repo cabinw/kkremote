@@ -34,7 +34,7 @@ struct MiniPadWorkspace<Video: View>: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var windowSafeArea: UIEdgeInsets = MiniPadWorkspace.currentWindowSafeArea()
+    @State private var windowSafeArea: UIEdgeInsets = .zero
     @State private var currentForm: MiniPadDisplayForm = .innerPortrait
     @State private var panelCollapsed = false
     @State private var outerCollapsed = true
@@ -52,46 +52,6 @@ struct MiniPadWorkspace<Video: View>: View {
     @State private var arrowFlowerState: MiniPadArrowFlowerState?
     @State private var showingSessionPanel = false
     @State private var showingAllApps = false
-
-    init(
-        model: LabModel,
-        viewport: MobileInteractionSession,
-        hostName: String,
-        isOuterDisplay: Bool = false,
-        deferToWindowRestore: Bool = false,
-        snapshotController: MiniPadVideoSnapshotController? = nil,
-        isRecovering: Bool = false,
-        recoveryElapsed: TimeInterval = 0,
-        recoveredElapsed: TimeInterval? = nil,
-        resumeSnapshot: UIImage? = nil,
-        defaultArrowDirection: MiniPadArrowDirection = .right,
-        useGlassConnectionEffect: Bool = false,
-        fastResumeEnabled: Binding<Bool> = .constant(true),
-        onWorkspaceStateChange: @escaping (_ form: MiniPadDisplayForm, _ collapsed: Bool, _ queuedKeys: Int, _ windowSize: CGSize) -> Void = { _, _, _, _ in },
-        connect: @escaping () -> Void,
-        settings: @escaping () -> Void,
-        onDesktopRevealed: @escaping () -> Void = {},
-        @ViewBuilder video: @escaping () -> Video
-    ) {
-        self.model = model
-        self.viewport = viewport
-        self.hostName = hostName
-        self.isOuterDisplay = isOuterDisplay
-        self.deferToWindowRestore = deferToWindowRestore
-        self.snapshotController = snapshotController
-        self.isRecovering = isRecovering
-        self.recoveryElapsed = recoveryElapsed
-        self.recoveredElapsed = recoveredElapsed
-        self.resumeSnapshot = resumeSnapshot
-        self.defaultArrowDirection = defaultArrowDirection
-        self.useGlassConnectionEffect = useGlassConnectionEffect
-        self._fastResumeEnabled = fastResumeEnabled
-        self.onWorkspaceStateChange = onWorkspaceStateChange
-        self.connect = connect
-        self.settings = settings
-        self.onDesktopRevealed = onDesktopRevealed
-        self.video = video
-    }
 
     private struct Draft: Identifiable {
         let id = UUID()
@@ -163,108 +123,101 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     var body: some View {
-        GeometryReader { outerProxy in
-            let measuredSafeTop = max(outerProxy.safeAreaInsets.top, windowSafeArea.top)
-            let measuredSafeBottom = max(outerProxy.safeAreaInsets.bottom, windowSafeArea.bottom)
+        GeometryReader { proxy in
+            let size = proxy.size
+            let isPortrait = size.height >= size.width
+            let isInnerPortrait = !isOuterDisplay && isPortrait
+            let measuredSafeTop = max(proxy.safeAreaInsets.top, windowSafeArea.top)
+            let measuredSafeBottom = max(proxy.safeAreaInsets.bottom, windowSafeArea.bottom)
+            let effectiveSafeTop = isInnerPortrait ? max(measuredSafeTop, 26) : measuredSafeTop
+            let effectiveSafeBottom = measuredSafeBottom
+            let metrics = MiniPadLayoutMetrics(
+                screenSize: size,
+                safeTop: effectiveSafeTop,
+                safeBottom: effectiveSafeBottom,
+                isOuterDisplay: isOuterDisplay
+            )
+            let winRect = metrics.windowRect(collapsed: activeCollapsed)
 
-            GeometryReader { proxy in
-                let size = proxy.size
-                let isPortrait = size.height >= size.width
-                let isInnerPortrait = !isOuterDisplay && isPortrait
-                let effectiveSafeTop = isInnerPortrait ? max(measuredSafeTop, 26) : measuredSafeTop
-                let effectiveSafeBottom = measuredSafeBottom
-                let metrics = MiniPadLayoutMetrics(
-                    screenSize: size,
-                    safeTop: effectiveSafeTop,
-                    safeBottom: effectiveSafeBottom,
-                    isOuterDisplay: isOuterDisplay
-                )
-                let winRect = metrics.windowRect(collapsed: activeCollapsed)
+            ZStack(alignment: .topLeading) {
+                // Layer 1: Wallpaper background
+                MiniPadWallpaperBackground(wallpaperJPEG: model.wallpaperJPEG, preview: model.miniPadPreview)
 
-                ZStack(alignment: .topLeading) {
-                    // Layer 1: Wallpaper background
-                    MiniPadWallpaperBackground(wallpaperJPEG: model.wallpaperJPEG, preview: model.miniPadPreview)
+                // Layer 2: Window / Desktop Stream
+                windowLayer(metrics: metrics, winRect: winRect)
+                    .frame(width: winRect.width, height: winRect.height)
+                    .clipShape(RoundedRectangle(cornerRadius: metrics.form == .innerPortrait ? 16 : 0, style: .continuous))
+                    .shadow(
+                        color: metrics.form == .innerPortrait ? .black.opacity(0.50) : .clear,
+                        radius: metrics.form == .innerPortrait ? 25 : 0,
+                        x: 0,
+                        y: metrics.form == .innerPortrait ? 20 : 0
+                    )
+                    .offset(x: winRect.minX, y: winRect.minY)
+                    .animation(
+                        reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.3),
+                        value: activeCollapsed
+                    )
+                    .opacity(showingSession ? 1 : 0)
+                    .allowsHitTesting(showingSession && !showingEntrance && !showingSessionPanel && !showingAllApps)
+                    .accessibilityHidden(!showingSession)
 
-                    // Layer 2: Window / Desktop Stream
-                    windowLayer(metrics: metrics, winRect: winRect)
-                        .frame(width: winRect.width, height: winRect.height)
-                        .clipShape(RoundedRectangle(cornerRadius: metrics.form == .innerPortrait ? 16 : 0, style: .continuous))
-                        .shadow(
-                            color: metrics.form == .innerPortrait ? .black.opacity(0.50) : .clear,
-                            radius: metrics.form == .innerPortrait ? 25 : 0,
-                            x: 0,
-                            y: metrics.form == .innerPortrait ? 20 : 0
-                        )
-                        .offset(x: winRect.minX, y: winRect.minY)
-                        .animation(
-                            reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.3),
-                            value: activeCollapsed
-                        )
-                        .opacity(showingSession ? 1 : 0)
-                        .allowsHitTesting(showingSession && !showingEntrance && !showingSessionPanel && !showingAllApps)
-                        .accessibilityHidden(!showingSession)
+                // Layer 3: Controls or Start View
+                if !showingSession {
+                    MiniPadStartView(
+                        hostName: hostName,
+                        notice: notice ?? (model.error == nil ? nil : "Couldn’t connect. Check the Mac and try again."),
+                        connect: openInitialSession,
+                        settings: settings
+                    )
+                    .frame(width: size.width, height: size.height)
+                    .transition(.opacity.animation(.easeOut(duration: reduceMotion ? 0.1 : 0.22)))
+                } else {
+                    controlsLayer(metrics: metrics, safeBottom: effectiveSafeBottom)
+                        .frame(width: size.width, height: size.height, alignment: .topLeading)
+                }
 
-                    // Layer 3: Controls or Start View
-                    if !showingSession {
-                        MiniPadStartView(
-                            hostName: hostName,
-                            notice: notice ?? (model.error == nil ? nil : "Couldn’t connect. Check the Mac and try again."),
-                            connect: openInitialSession,
-                            settings: settings
-                        )
-                        .frame(width: size.width, height: size.height)
-                        .transition(.opacity.animation(.easeOut(duration: reduceMotion ? 0.1 : 0.22)))
-                    } else {
-                        controlsLayer(metrics: metrics, safeBottom: effectiveSafeBottom)
-                            .frame(width: size.width, height: size.height, alignment: .topLeading)
-                    }
-
-                    // Layer 4: Overlays
-                    overlaysLayer(metrics: metrics, winRect: winRect, safeTop: effectiveSafeTop, safeBottom: effectiveSafeBottom)
-                }
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
-                .clipped()
-                .coordinateSpace(name: MiniPadArrowFlowerOverlay.coordinateSpaceName)
-                .background {
-                    WindowSafeAreaProbe { insets in
-                        windowSafeArea = insets
-                    }
-                    .allowsHitTesting(false)
-                }
-                .onAppear {
-                    currentForm = metrics.form
-                    reportWorkspaceState(metrics: metrics, windowSize: winRect.size)
-                    if showingSession {
-                        model.updateWindowViewport(winRect.size, displayScale: Double(displayScale))
-                    }
-                }
-                .onChange(of: metrics.form) { _, nextForm in
-                    currentForm = nextForm
-                }
-                .onChange(of: winRect.size) { _, newSize in
-                    reportWorkspaceState(metrics: metrics, windowSize: newSize)
-                    if showingSession {
-                        model.updateWindowViewport(newSize, displayScale: Double(displayScale))
-                    }
-                }
-                .onChange(of: activeCollapsed) { _, _ in
-                    reportWorkspaceState(metrics: metrics, windowSize: winRect.size)
-                    if showingSession {
-                        model.updateWindowViewport(winRect.size, displayScale: Double(displayScale))
-                    }
-                }
-                .onChange(of: showingSession) { _, active in
-                    if active {
-                        model.updateWindowViewport(winRect.size, displayScale: Double(displayScale))
-                    }
-                }
-                .onChange(of: queuedKeyCount) { _, _ in
-                    reportWorkspaceState(metrics: metrics, windowSize: winRect.size)
+                // Layer 4: Overlays
+                overlaysLayer(metrics: metrics, winRect: winRect, safeTop: effectiveSafeTop, safeBottom: effectiveSafeBottom)
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .clipped()
+            .coordinateSpace(name: MiniPadArrowFlowerOverlay.coordinateSpaceName)
+            .onAppear {
+                windowSafeArea = Self.currentWindowSafeArea()
+                currentForm = metrics.form
+                reportWorkspaceState(metrics: metrics, windowSize: winRect.size)
+                if showingSession {
+                    model.updateWindowViewport(winRect.size, displayScale: Double(displayScale))
                 }
             }
-            .ignoresSafeArea(.container, edges: .all)
-            .ignoresSafeArea(.keyboard)
+            .onChange(of: metrics.form) { _, nextForm in
+                windowSafeArea = Self.currentWindowSafeArea()
+                currentForm = nextForm
+            }
+            .onChange(of: winRect.size) { _, newSize in
+                reportWorkspaceState(metrics: metrics, windowSize: newSize)
+                if showingSession {
+                    model.updateWindowViewport(newSize, displayScale: Double(displayScale))
+                }
+            }
+            .onChange(of: activeCollapsed) { _, _ in
+                reportWorkspaceState(metrics: metrics, windowSize: winRect.size)
+                if showingSession {
+                    model.updateWindowViewport(winRect.size, displayScale: Double(displayScale))
+                }
+            }
+            .onChange(of: showingSession) { _, active in
+                if active {
+                    model.updateWindowViewport(winRect.size, displayScale: Double(displayScale))
+                }
+            }
+            .onChange(of: queuedKeyCount) { _, _ in
+                reportWorkspaceState(metrics: metrics, windowSize: winRect.size)
+            }
         }
+        .ignoresSafeArea(.container, edges: .all)
+        .ignoresSafeArea(.keyboard)
         .statusBarHidden(currentForm != .innerPortrait)
         .sheet(item: $draft) { item in
             MiniPadDraftSheet(dictation: item.dictation) { value in
@@ -502,7 +455,6 @@ struct MiniPadWorkspace<Video: View>: View {
             )
             .frame(width: metrics.stripRect.width, height: metrics.stripRect.height)
             .offset(x: metrics.stripRect.minX, y: metrics.stripRect.minY)
-            .disabled(showingEntrance)
 
             inputSurface(metrics: metrics)
                 .disabled(showingEntrance)
@@ -543,7 +495,6 @@ struct MiniPadWorkspace<Video: View>: View {
             )
             .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
             .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
-            .disabled(showingEntrance)
 
             Color.clear
                 .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
@@ -639,6 +590,7 @@ struct MiniPadWorkspace<Video: View>: View {
             .frame(width: 50)
             .miniPadGlass(Capsule(), interactive: true)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadOuterRail")
 
         return ZStack {
@@ -704,7 +656,6 @@ struct MiniPadWorkspace<Video: View>: View {
             )
             .frame(width: metrics.stripRect.width, height: metrics.stripRect.height)
             .offset(x: metrics.stripRect.minX, y: metrics.stripRect.minY)
-            .disabled(showingEntrance)
 
             inputSurface(metrics: metrics)
                 .disabled(showingEntrance)
@@ -800,6 +751,7 @@ struct MiniPadWorkspace<Video: View>: View {
         .padding(.horizontal, 6)
         .frame(height: 50)
         .miniPadGlass(Capsule(), interactive: true)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadCollapsedPill")
 
         let bottomInset = max(14, safeBottom)
@@ -1327,55 +1279,6 @@ struct MiniPadWorkspace<Video: View>: View {
             .compactMap { $0 as? UIWindowScene }
             .first?.windows.first?.safeAreaInsets
         ?? .zero
-    }
-}
-
-private struct WindowSafeAreaProbe: UIViewRepresentable {
-    let onChange: (UIEdgeInsets) -> Void
-
-    func makeUIView(context: Context) -> ProbeView {
-        ProbeView(onChange: onChange)
-    }
-
-    func updateUIView(_ view: ProbeView, context: Context) {
-        view.onChange = onChange
-        view.reportIfChanged()
-    }
-
-    final class ProbeView: UIView {
-        var onChange: (UIEdgeInsets) -> Void
-        private var lastInsets: UIEdgeInsets?
-
-        init(onChange: @escaping (UIEdgeInsets) -> Void) {
-            self.onChange = onChange
-            super.init(frame: .zero)
-            isUserInteractionEnabled = false
-            backgroundColor = .clear
-            isOpaque = false
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError() }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            reportIfChanged()
-        }
-
-        override func safeAreaInsetsDidChange() {
-            super.safeAreaInsetsDidChange()
-            reportIfChanged()
-        }
-
-        func reportIfChanged() {
-            guard let window else { return }
-            let insets = window.safeAreaInsets
-            guard insets != lastInsets else { return }
-            lastInsets = insets
-            DispatchQueue.main.async { [weak self] in
-                self?.onChange(insets)
-            }
-        }
     }
 }
 #endif
