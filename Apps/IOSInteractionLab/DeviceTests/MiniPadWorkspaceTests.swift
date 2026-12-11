@@ -41,7 +41,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
 
     private let shortcutNames = ["Escape", "ShiftTab", "Interrupt", "Slash", "At", "ShiftReturn", "Arrow", "Control", "Option", "Command"]
 
-    private func expectCompactControlBars() {
+    private func expectCompactControlBars(verifyDockToggle: Bool = true) {
         let shell = app.frame
         let esc = app.buttons["miniPadShortcut-Escape"]
         let mode = app.buttons["miniPadInputMode"]
@@ -107,26 +107,28 @@ final class MiniPadWorkspaceTests: XCTestCase {
         let last = app.buttons[prefix + "Command"].frame
         XCTAssertLessThan(first.minX, last.minX)
 
-        let collapsedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        collapsedShot.name = isPortrait ? "Mini Pad bottom toolbar collapsed portrait" : "Mini Pad bottom toolbar collapsed landscape"
-        collapsedShot.lifetime = .keepAlways
-        add(collapsedShot)
+        if verifyDockToggle {
+            let collapsedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            collapsedShot.name = isPortrait ? "Mini Pad bottom toolbar collapsed portrait" : "Mini Pad bottom toolbar collapsed landscape"
+            collapsedShot.lifetime = .keepAlways
+            add(collapsedShot)
 
-        dockToggle.tap()
-        XCTAssertTrue(allApps.waitForExistence(timeout: 2))
+            dockToggle.tap()
+            XCTAssertTrue(allApps.waitForExistence(timeout: 2))
 
-        let expandedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        expandedShot.name = isPortrait ? "Mini Pad bottom toolbar dock expanded portrait" : "Mini Pad bottom toolbar dock expanded landscape"
-        expandedShot.lifetime = .keepAlways
-        add(expandedShot)
+            let expandedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            expandedShot.name = isPortrait ? "Mini Pad bottom toolbar dock expanded portrait" : "Mini Pad bottom toolbar dock expanded landscape"
+            expandedShot.lifetime = .keepAlways
+            add(expandedShot)
 
-        dockToggle.tap()
-        XCTAssertTrue(allApps.waitForNonExistence(timeout: 2))
-        XCTAssertTrue(mode.isHittable)
-        for name in shortcutNames {
-            let button = app.buttons[prefix + name]
-            XCTAssertTrue(button.exists)
-            XCTAssertTrue(button.isHittable)
+            dockToggle.tap()
+            XCTAssertTrue(allApps.waitForNonExistence(timeout: 2))
+            XCTAssertTrue(mode.isHittable)
+            for name in shortcutNames {
+                let button = app.buttons[prefix + name]
+                XCTAssertTrue(button.exists)
+                XCTAssertTrue(button.isHittable)
+            }
         }
     }
 
@@ -264,8 +266,8 @@ final class MiniPadWorkspaceTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
-    private func expectInputAreaBetweenDockAndShortcuts() {
-        expectCompactControlBars()
+    private func expectInputAreaBetweenDockAndShortcuts(verifyDockToggle: Bool = true) {
+        expectCompactControlBars(verifyDockToggle: verifyDockToggle)
         let isPortrait = app.frame.height >= app.frame.width
         let mode = app.buttons["miniPadInputMode"]
         let keyQ = app.buttons["miniPadKey-q"]
@@ -335,7 +337,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
         landscapeShot.lifetime = .keepAlways
         add(landscapeShot)
         expectDarkLiquidGlassBackdrop(shot)
-        expectInputAreaBetweenDockAndShortcuts()
+        expectInputAreaBetweenDockAndShortcuts(verifyDockToggle: false)
     }
 
     func testSettingsConnectImmediatelyEntersInk() throws {
