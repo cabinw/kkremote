@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import Darwin
 
 @main
 enum SignalTransportTests {
@@ -15,20 +16,69 @@ enum SignalTransportTests {
         return condition()
     }
 
+    static func freePort() -> UInt16? {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = INADDR_ANY
+        addr.sin_port = 0
+        let bound = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bound == 0 else { return nil }
+        var local = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let got = withUnsafeMutablePointer(to: &local) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                getsockname(fd, $0, &len)
+            }
+        }
+        guard got == 0 else { return nil }
+        let port = UInt16(bigEndian: local.sin_port)
+        return port > 0 ? port : nil
+    }
+
+    static func startListener(key: String, keepListenerAlive: Bool = false) -> (server: SignalTransport, port: UInt16) {
+        var lastError = "unknown"
+        for _ in 0..<5 {
+            let server = SignalTransport()
+            server.keepListenerAlive = keepListenerAlive
+            let port = freePort() ?? UInt16.random(in: 49000...59000)
+            var listening = false
+            var failure: String?
+            server.onStatus = { if $0.hasPrefix("等待连接") { listening = true } }
+            server.onFailure = { failure = $0 }
+            do {
+                try server.listen(key: key, port: port)
+                if wait(until: { listening || failure != nil }), listening, failure == nil {
+                    return (server, port)
+                }
+                lastError = failure ?? "listener timed out on port \(port)"
+            } catch {
+                lastError = error.localizedDescription
+            }
+            server.stop()
+        }
+        require(false, "listener failed after retries: \(lastError)")
+        fatalError("unreachable")
+    }
+
     static func runPair(wrongKey: Bool, shortCode: Bool = false) throws {
-        let server = SignalTransport(), client = SignalTransport()
-        defer { server.stop(); client.stop() }
         let key = try shortCode ? "482691" : SignalTransport.newPairingKey()
-        let port = UInt16.random(in: 49000...59000)
-        var listening = false, ready = false, failed = false
+        let (server, port) = startListener(key: key)
+        let client = SignalTransport()
+        defer { server.stop(); client.stop() }
+        var ready = false, failed = false
         var received: [SignalMessage] = []
-        server.onStatus = { if $0.hasPrefix("等待连接") { listening = true } }
         server.onFailure = { _ in failed = true }
         client.onFailure = { _ in failed = true }
         client.onReady = { ready = true }
         server.onMessage = { received.append($0) }
-        try server.listen(key: key, port: port)
-        require(wait { listening || failed } && listening && !failed, "listener starts")
         try client.connect(host: "127.0.0.1", key: wrongKey ? SignalTransport.newPairingKey() : key, port: port)
         if wrongKey {
             require(wait { ready || failed } && failed && !ready, "wrong key never authenticates")
@@ -309,32 +359,28 @@ enum SignalTransportTests {
                 "legacy WindowMessage decodes with nil H2/H4 fields")
 
         // Verify keepListenerAlive allows second client connection on same port with zero rebind
-        let server = SignalTransport(), client1 = SignalTransport(), client2 = SignalTransport()
-        defer { server.stop(); client1.stop(); client2.stop() }
-        server.keepListenerAlive = true
         let key = try SignalTransport.newPairingKey()
-        let port = UInt16.random(in: 49000...59000)
-        var listening = false, disconnected = false, serverFailed = false
+        let (server, port) = startListener(key: key, keepListenerAlive: true)
+        let client1 = SignalTransport(), client2 = SignalTransport()
+        defer { server.stop(); client1.stop(); client2.stop() }
+        var disconnected = false, serverFailed = false, serverFailureReason = ""
         var c1Ready = false, c2Ready = false
         var messages: [SignalMessage] = []
-        server.onStatus = { if $0.hasPrefix("等待连接") { listening = true } }
-        server.onFailure = { _ in serverFailed = true }
+        server.onFailure = { serverFailureReason = $0; serverFailed = true }
         server.onClientDisconnected = { _ in disconnected = true }
         server.onMessage = { messages.append($0) }
         client1.onReady = { c1Ready = true }
         client2.onReady = { c2Ready = true }
-        try server.listen(key: key, port: port)
-        require(wait { listening || serverFailed } && listening && !serverFailed, "keepAlive listener starts")
 
         try client1.connect(host: "127.0.0.1", key: key, port: port)
-        require(wait { c1Ready }, "first client authenticates")
+        require(wait { c1Ready || serverFailed } && c1Ready && !serverFailed, "first client authenticates (\(serverFailureReason))")
         client1.send(SignalMessage(type: "window", session: "s1", window: WindowMessage(action: "suspend", requestID: "s")))
         require(wait { messages.count == 1 }, "first client message delivered")
         client1.stop()
-        require(wait { disconnected } && !serverFailed, "disconnect invokes onClientDisconnected without failing listener")
+        require(wait { disconnected || serverFailed } && disconnected && !serverFailed, "disconnect invokes onClientDisconnected without failing listener (\(serverFailureReason))")
 
         try client2.connect(host: "127.0.0.1", key: key, port: port)
-        require(wait { c2Ready }, "second client connects on kept-alive listener without rebind")
+        require(wait { c2Ready || serverFailed } && c2Ready && !serverFailed, "second client connects on kept-alive listener without rebind (\(serverFailureReason))")
         client2.send(SignalMessage(type: "resume", session: "s1", resumeToken: token))
         require(wait { messages.count == 2 } && messages[1].type == "resume", "second client message delivered")
         print("PASS: H4 fast resume ticket, store, messages, and keepListenerAlive reconnect")
