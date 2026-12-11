@@ -52,6 +52,7 @@ struct MiniPadWorkspace<Video: View>: View {
     @State private var arrowFlowerState: MiniPadArrowFlowerState?
     @State private var showingSessionPanel = false
     @State private var showingAllApps = false
+    @State private var activeDesktopDockKey: String?
 
     private struct Draft: Identifiable {
         let id = UUID()
@@ -66,6 +67,7 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private var desktop: RemoteWindow? { model.remoteWindows.first { $0.displayID != nil } }
+    private var isDesktopMode: Bool { model.selectedRemoteWindow?.displayID != nil }
     private var activeCollapsed: Bool { isOuterDisplay ? outerCollapsed : panelCollapsed }
     private var showingSession: Bool { model.running || entrance != .inactive || isRecovering }
     private var showingEntrance: Bool {
@@ -243,8 +245,10 @@ struct MiniPadWorkspace<Video: View>: View {
             handleFormTransition(from: oldForm, to: newForm)
         }
         .onChange(of: liveSourceReady) { _, ready in
-            if ready, useGlassConnectionEffect, entrance != .inactive {
-                entrance = .inactive
+            if ready, entrance != .inactive {
+                withAnimation(reduceMotion ? .easeOut(duration: 0.1) : .easeOut(duration: 0.35)) {
+                    entrance = .inactive
+                }
                 onDesktopRevealed()
             }
         }
@@ -267,6 +271,7 @@ struct MiniPadWorkspace<Video: View>: View {
                 queuedKeyCount = 0
                 userChoseDesktopInPortrait = false
                 lastPortraitWindow = nil
+                activeDesktopDockKey = nil
                 panelCollapsed = false
                 outerCollapsed = true
             }
@@ -301,6 +306,7 @@ struct MiniPadWorkspace<Video: View>: View {
         .onChange(of: sourceID) { _, _ in
             cursor = nil
             draft = nil
+            activeDesktopDockKey = nil
         }
         .onChange(of: model.track.map(ObjectIdentifier.init)) { old, new in
             if entrance == .openingSource, old != nil, old != new {
@@ -346,12 +352,17 @@ struct MiniPadWorkspace<Video: View>: View {
                     .overlay(alignment: .topLeading) {
                         if trackpad, let cursor, viewport.geometry.isValid {
                             let p = viewport.geometry.displayPoint(for: cursor)
-                            Image(systemName: "cursorarrow")
-                                .font(.system(size: 19, weight: .bold))
-                                .foregroundStyle(.white)
-                                .shadow(color: .black, radius: 1.5)
-                                .position(x: p.x + 6, y: p.y + 8)
-                                .allowsHitTesting(false)
+                            ZStack {
+                                Image(systemName: "cursorarrow")
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Image(systemName: "cursorarrow")
+                                    .font(.system(size: 13, weight: .regular))
+                                    .foregroundStyle(.black)
+                            }
+                            .shadow(color: .black.opacity(0.45), radius: 1, y: 0.5)
+                            .position(x: p.x + 4, y: p.y + 5.5)
+                            .allowsHitTesting(false)
                         }
                     }
                     .allowsHitTesting(entrance == .inactive && !isRecovering)
@@ -369,24 +380,14 @@ struct MiniPadWorkspace<Video: View>: View {
                     .allowsHitTesting(false)
             }
 
-            if !useGlassConnectionEffect && (showingEntrance || !showingSession) {
-                MiniPadConnectionGrid(
-                    active: showingEntrance,
-                    preview: model.miniPadPreview,
-                    firstFrameJPEG: firstFrameJPEG,
-                    liveReady: liveSourceReady
-                ) {
-                    if liveSourceReady {
-                        entrance = .inactive
-                        onDesktopRevealed()
-                    }
-                }
-                .id(entranceID)
-                .opacity(showingEntrance ? 1 : 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(!showingEntrance)
+            if !useGlassConnectionEffect && showingEntrance {
+                MiniPadPulseLoadingView(statusText: connectionStatusText)
+                    .frame(width: winRect.width, height: winRect.height)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
             }
         }
+        .animation(reduceMotion ? .easeOut(duration: 0.1) : .easeOut(duration: 0.35), value: showingEntrance)
     }
 
     // MARK: - Layer 3: Controls
@@ -812,10 +813,22 @@ struct MiniPadWorkspace<Video: View>: View {
 
             ScrollView(.horizontal) {
                 HStack(spacing: spacing) {
+                    let selectedKey = isDesktopMode
+                        ? (activeDesktopDockKey ?? model.preferredFrontmostWindow?.dockKey)
+                        : model.selectedRemoteWindow?.dockKey
                     ForEach(catalog.apps, id: \.dockKey) { app in
                         let windows = catalog.windows[app.dockKey] ?? [app]
-                        let isSelected = model.selectedRemoteWindow?.dockKey == app.dockKey
-                        if windows.count > 1 {
+                        let isSelected = selectedKey == app.dockKey
+                        if isDesktopMode {
+                            Button {
+                                activateDockApp(app)
+                            } label: {
+                                portraitDockIcon(app, size: iconSize, selected: isSelected)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(app.application)
+                            .accessibilityIdentifier("miniPadDockApp-\(app.dockKey)")
+                        } else if windows.count > 1 {
                             Menu {
                                 ForEach(windows) { window in
                                     Button(window.title.isEmpty ? window.application : window.title) {
@@ -839,6 +852,7 @@ struct MiniPadWorkspace<Video: View>: View {
                         }
                     }
                 }
+                .padding(.vertical, 8)
                 .padding(.trailing, overflows && !dockAtEnd ? 16 : 0)
                 .frame(minWidth: scrollWidth, alignment: .center)
             }
@@ -856,16 +870,17 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private func portraitDockIcon(_ app: RemoteWindow, size: CGFloat, selected: Bool) -> some View {
-        VStack(spacing: 3) {
-            DockIcon(data: model.remoteAppIcons[app.dockKey], name: app.application)
-                .equatable()
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            Circle()
-                .fill(selected ? .white : .clear)
-                .frame(width: 4, height: 4)
-        }
-        .contentShape(Rectangle())
+        DockIcon(data: model.remoteAppIcons[app.dockKey], name: app.application)
+            .equatable()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(alignment: .bottom) {
+                Circle()
+                    .fill(selected ? .white : .clear)
+                    .frame(width: 4, height: 4)
+                    .offset(y: 6)
+            }
+            .contentShape(Rectangle())
     }
 
     // MARK: - Layer 4: Overlays
@@ -1120,18 +1135,33 @@ struct MiniPadWorkspace<Video: View>: View {
 
     // MARK: - Helpers & Input Routing
 
+    private func activateDockApp(_ app: RemoteWindow) {
+        guard model.canControl else { return }
+        activeDesktopDockKey = app.dockKey
+        _ = model.activateRemoteApp(app)
+    }
+
     private func makeDockItems(from catalog: DuoDockCatalog) -> [MiniPadDockItem] {
-        catalog.apps.map { app in
+        let selectedKey = isDesktopMode
+            ? (activeDesktopDockKey ?? model.preferredFrontmostWindow?.dockKey)
+            : model.selectedRemoteWindow?.dockKey
+        return catalog.apps.map { app in
             MiniPadDockItem(
                 id: app.dockKey,
                 name: app.application,
                 iconData: model.remoteAppIcons[app.dockKey],
-                isSelected: model.selectedRemoteWindow?.dockKey == app.dockKey
+                isSelected: selectedKey == app.dockKey
             )
         }
     }
 
     private func handleDockItemTap(_ item: MiniPadDockItem, catalog: DuoDockCatalog) {
+        if isDesktopMode {
+            if let app = catalog.apps.first(where: { $0.dockKey == item.id }) {
+                activateDockApp(app)
+            }
+            return
+        }
         let windows = catalog.windows[item.id] ?? []
         if windows.count == 1, let target = windows.first {
             selectSource(target)
@@ -1233,7 +1263,7 @@ struct MiniPadWorkspace<Video: View>: View {
     private func pan(_ delta: CGPoint) -> CGPoint {
         guard canPan else { return .zero }
         let previous = viewport.geometry
-        let pointerOnScreen = previous.displayPoint(for: pointer)
+        let pointerOnScreen = cursor.map { previous.displayPoint(for: $0) }
         viewport.handle(.pan(CGSize(width: delta.x, height: delta.y)))
 
         // The picture moves underneath the client-side pointer. The next click
@@ -1243,7 +1273,7 @@ struct MiniPadWorkspace<Video: View>: View {
             x: current.contentRect.minX - previous.contentRect.minX,
             y: current.contentRect.minY - previous.contentRect.minY
         )
-        if model.canControl, applied != .zero {
+        if model.canControl, applied != .zero, let pointerOnScreen {
             let center = CGPoint(x: current.viewport.width / 2, y: current.viewport.height / 2)
             cursor = current.sourcePoint(at: pointerOnScreen) ?? current.sourcePoint(at: center)
         }
@@ -1251,8 +1281,20 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private func zoom(_ factor: CGFloat) {
-        guard viewport.geometry.isValid else { return }
-        viewport.handle(.zoom(factor, viewport.geometry.displayPoint(for: pointer)))
+        let g = viewport.geometry
+        guard g.isValid else { return }
+        let anchor: CGPoint
+        if let cursor {
+            let pt = g.displayPoint(for: cursor)
+            if CGRect(origin: .zero, size: g.viewport).contains(pt) {
+                anchor = pt
+            } else {
+                anchor = CGPoint(x: g.viewport.width / 2, y: g.viewport.height / 2)
+            }
+        } else {
+            anchor = CGPoint(x: g.viewport.width / 2, y: g.viewport.height / 2)
+        }
+        viewport.handle(.zoom(factor, anchor))
     }
 
     private func drag(_ phase: MiniPadDragPhase, _ delta: CGPoint) {

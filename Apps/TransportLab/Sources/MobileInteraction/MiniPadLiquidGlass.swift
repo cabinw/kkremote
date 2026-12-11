@@ -152,6 +152,201 @@ extension MiniPadWallpaperBackground {
 }
 #endif
 
+struct MiniPadPulseLoadingView: View {
+    let statusText: String
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let wavePeriod: TimeInterval = 3.2
+    private static let shimmerPeriod: TimeInterval = 1.9
+    private static let baseColor = Color(red: 0.067, green: 0.067, blue: 0.075)
+    private static let vignetteColor = Color(red: 0.051, green: 0.055, blue: 0.063)
+
+    private static let latticeMaskTile: UIImage = {
+        let tileSize: CGFloat = 8.0
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3.0
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: tileSize, height: tileSize), format: format)
+        return renderer.image { context in
+            let cg = context.cgContext
+            cg.setAllowsAntialiasing(true)
+            cg.setShouldAntialias(true)
+            let radius = 0.42 * tileSize
+            let circleRect = CGRect(
+                x: tileSize * 0.5 - radius,
+                y: tileSize * 0.5 - radius,
+                width: radius * 2,
+                height: radius * 2
+            )
+            cg.setFillColor(UIColor(red: 0.075, green: 0.078, blue: 0.090, alpha: 0.86).cgColor)
+            cg.fillEllipse(in: circleRect)
+        }
+    }()
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let now = context.date.timeIntervalSinceReferenceDate
+            let primaryPhase = reduceMotion ? 0.55 : normalizedPhase(now, period: Self.wavePeriod)
+            let secondaryPhase = (primaryPhase + 0.5).truncatingRemainder(dividingBy: 1.0)
+            let shimmerPhase = reduceMotion ? 0.5 : normalizedPhase(now, period: Self.shimmerPeriod)
+
+            GeometryReader { proxy in
+                let size = proxy.size
+                let halfDiag = max(1, hypot(size.width, size.height) * 0.5)
+
+                ZStack {
+                    Self.baseColor
+
+                    iridescentAuraField(size: size, halfDiag: halfDiag)
+                        .mask {
+                            ZStack {
+                                Color.white.opacity(0.09)
+                                radialWaveRing(phase: primaryPhase, halfDiag: halfDiag)
+                                if !reduceMotion {
+                                    radialWaveRing(phase: secondaryPhase, halfDiag: halfDiag)
+                                }
+                            }
+                            .blur(radius: 28)
+                        }
+
+                    Image(uiImage: Self.latticeMaskTile)
+                        .resizable(resizingMode: .tile)
+
+                    RadialGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .clear, location: 0.54),
+                            .init(color: Self.vignetteColor.opacity(0.75), location: 0.88),
+                            .init(color: Self.vignetteColor.opacity(0.96), location: 1.0)
+                        ],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: halfDiag * 1.08
+                    )
+
+                    statusPill(shimmerPhase: shimmerPhase)
+                }
+                .frame(width: size.width, height: size.height)
+                .clipped()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("miniPadConnectionGrid")
+        .accessibilityLabel(statusText)
+    }
+
+    private func normalizedPhase(_ time: TimeInterval, period: TimeInterval) -> Double {
+        let raw = (time / period).truncatingRemainder(dividingBy: 1.0)
+        return raw < 0 ? raw + 1.0 : raw
+    }
+
+    private func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
+        let t = min(max((x - edge0) / (edge1 - edge0), 0.0), 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    }
+
+    private func iridescentAuraField(size: CGSize, halfDiag: CGFloat) -> some View {
+        let span = max(size.width, size.height)
+        return ZStack {
+            // Soft slate-indigo / lavender around mid-sides and center bloom
+            Color(red: 142.0 / 255.0, green: 134.0 / 255.0, blue: 206.0 / 255.0)
+
+            // Cool silver-lilac along the upper arc
+            RadialGradient(
+                colors: [
+                    Color(red: 186.0 / 255.0, green: 190.0 / 255.0, blue: 210.0 / 255.0).opacity(0.95),
+                    .clear
+                ],
+                center: UnitPoint(x: 0.50, y: 0.14),
+                startRadius: 0,
+                endRadius: max(halfDiag * 0.85, span * 0.55)
+            )
+
+            // Cool ice-blue / steel-cyan toward bottom-left
+            RadialGradient(
+                colors: [
+                    Color(red: 112.0 / 255.0, green: 168.0 / 255.0, blue: 232.0 / 255.0).opacity(0.95),
+                    .clear
+                ],
+                center: UnitPoint(x: 0.16, y: 0.86),
+                startRadius: 0,
+                endRadius: max(halfDiag * 0.82, span * 0.54)
+            )
+
+            // Cool ice-blue / steel-cyan toward bottom-right
+            RadialGradient(
+                colors: [
+                    Color(red: 112.0 / 255.0, green: 168.0 / 255.0, blue: 232.0 / 255.0).opacity(0.90),
+                    .clear
+                ],
+                center: UnitPoint(x: 0.84, y: 0.85),
+                startRadius: 0,
+                endRadius: max(halfDiag * 0.80, span * 0.52)
+            )
+        }
+    }
+
+    private func radialWaveRing(phase p: Double, halfDiag: CGFloat) -> some View {
+        let fadeIn = smoothstep(0.0, 0.16, p)
+        let fadeOut = 1.0 - smoothstep(0.72, 1.0, p)
+        let envelope = fadeIn * fadeOut * (reduceMotion ? 0.52 : 0.64)
+        let ringRadius = 0.06 + pow(p, 0.88) * 1.12
+        let sigma = 0.22
+        let maxNormalized = 1.38
+        let stopCount = 20
+        let stops: [Gradient.Stop] = (0...stopCount).map { index in
+            let location = Double(index) / Double(stopCount)
+            let d = location * maxNormalized
+            let gaussian = exp(-pow((d - ringRadius) / sigma, 2.0))
+            return Gradient.Stop(color: .white.opacity(envelope * gaussian), location: location)
+        }
+        return RadialGradient(
+            stops: stops,
+            center: .center,
+            startRadius: 0,
+            endRadius: halfDiag * maxNormalized
+        )
+    }
+
+    @ViewBuilder
+    private func statusPill(shimmerPhase: Double) -> some View {
+        let pillShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let label = Text(verbatim: statusText)
+            .font(.system(size: 13.5, weight: .medium))
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+
+        Group {
+            if reduceMotion {
+                label.foregroundStyle(.white.opacity(0.78))
+            } else {
+                let sweepCenter = -0.45 + shimmerPhase * 1.90
+                label
+                    .foregroundStyle(.white.opacity(0.45))
+                    .overlay {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .white.opacity(0.95), location: 0.5),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: UnitPoint(x: sweepCenter - 0.35, y: 0.5),
+                            endPoint: UnitPoint(x: sweepCenter + 0.35, y: 0.5)
+                        )
+                        .mask(label)
+                    }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(pillShape.fill(Color(red: 0.065, green: 0.065, blue: 0.072).opacity(0.92)))
+        .overlay(pillShape.stroke(.white.opacity(0.09), lineWidth: 0.75))
+        .shadow(color: .black.opacity(0.65), radius: 14, y: 3)
+        .padding(.horizontal, 24)
+    }
+}
+
 struct MiniPadGlassRingView: View {
     let hostName: String
     let statusText: String

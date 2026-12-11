@@ -798,7 +798,7 @@ struct IOSLabView: View {
             } header: {
                 Text("Mini Pad")
             } footer: {
-                Text("When Liquid Glass Connection Ring is off, Ink & Paper is used during connection.")
+                Text("When Liquid Glass Connection Ring is off, the dark radial pulse grid is used during connection.")
             }
             if !hasHinge && !compactPad {
                 Section { Toggle("Mini Pad", isOn: $preferMiniPad) }

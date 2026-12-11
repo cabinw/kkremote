@@ -102,18 +102,21 @@ final class MiniPadWorkspaceTests: XCTestCase {
     private func expectFullBleedUpperHalfAndFillState() {
         let shell = app.frame
         let gridFrame = grid.frame
+        let mode = app.buttons["miniPadInputMode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 3))
         XCTAssertEqual(gridFrame.minX, shell.minX, accuracy: 1.5)
         XCTAssertEqual(gridFrame.minY, shell.minY, accuracy: 1.5)
         XCTAssertEqual(gridFrame.width, shell.width, accuracy: 1.5)
+        XCTAssertLessThanOrEqual(gridFrame.maxY, mode.frame.minY + 1)
         XCTAssertEqual(metadata(app.otherElements["viewerState"])["fill"] as? Bool, true)
     }
 
     private func expectDirectEntrance() {
-        XCTAssertTrue(grid.waitForExistence(timeout: 3), "A single connection tap should immediately enter the Ink & Paper surface")
+        XCTAssertTrue(grid.waitForExistence(timeout: 3), "A single connection tap should immediately enter the dark radial pulse grid")
         expectFullBleedUpperHalfAndFillState()
         let visibleInk = NSPredicate { _, _ in self.hasVisibleInk() }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: visibleInk, object: nil)], timeout: 2),
-                       .completed, "The upper screen should already show ink on paper while the handshake is pending")
+                       .completed, "The upper screen should show the dark radial pulse lattice while the handshake is pending")
         XCTAssertFalse(app.buttons["Show Desktop"].exists)
         XCTAssertFalse(app.buttons["显示完整桌面"].exists)
         XCTAssertFalse(app.staticTexts["Choose a window from the Dock"].exists)
@@ -161,23 +164,26 @@ final class MiniPadWorkspaceTests: XCTestCase {
     private func hasVisibleInk() -> Bool {
         guard grid.exists else { return false }
         let pixels = samplePixels(grid.screenshot())
-        var ink = 0
+        guard !pixels.isEmpty else { return false }
+        let total = pixels.count / 4
+        var darkBase = 0
+        var luminous = 0
         var paper = 0
-        var left = 0, right = 0, top = 0, bottom = 0
+        var minLum = 255
+        var maxLum = 0
         for i in stride(from: 0, to: pixels.count, by: 4) {
             let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
-            if r < 212 && g < 214 && b > r + 4 { ink += 1 }
+            if r < 110 && g < 110 && b < 110 { darkBase += 1 }
             if min(r, g, b) >= 242 && max(r, g, b) <= 248 { paper += 1 }
-            if r < 240 && b > r + 2 {
-                let x = i / 4 % 256, y = i / 4 / 256
-                if x < 32 { left += 1 }
-                if x >= 224 { right += 1 }
-                if y < 32 { top += 1 }
-                if y >= 224 { bottom += 1 }
-            }
+            let lum = (299 * r + 587 * g + 114 * b) / 1000
+            if max(r, g, b) >= 40 { luminous += 1 }
+            if lum < minLum { minLum = lum }
+            if lum > maxLum { maxLum = lum }
         }
-        // A centered landscape thumbnail leaves these outer strips empty in portrait.
-        return ink >= 12 && paper > 256 * 256 / 3 && min(left, right, top, bottom) > 24
+        return darkBase > total * 55 / 100
+            && paper < total / 10
+            && luminous >= 600
+            && (maxLum - minLum) >= 35
     }
 
     func testLaunchShowsCenteredSquareMacCardAndConnectionSettings() {
@@ -210,11 +216,14 @@ final class MiniPadWorkspaceTests: XCTestCase {
         let keyQ = app.buttons["miniPadKey-q"]
         let keyboard = keyQ.frame.union(app.buttons["miniPadKey-Space"].frame)
         let top = mode.frame.maxY
+        if grid.exists {
+            XCTAssertLessThanOrEqual(grid.frame.maxY, mode.frame.minY + 1)
+        }
         XCTAssertLessThanOrEqual(top, keyboard.minY + 2)
         if isPortrait {
             XCTAssertLessThan(top, keyQ.frame.minY - 12)
             expectNativeKeyFrames()
-            XCTAssertLessThanOrEqual(keyboard.maxY, allApps.frame.minY + 2)
+            XCTAssertGreaterThan(allApps.frame.minY, keyboard.maxY + 8)
         }
 
         mode.tap()
@@ -357,7 +366,11 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertEqual(key.frame.minX - shell.minX, shell.maxX - rightmostKey.frame.maxX, accuracy: 2)
         XCTAssertLessThanOrEqual(modeFrame.maxY, key.frame.minY + 2)
         XCTAssertLessThan(modeFrame.maxY, key.frame.minY - 12)
-        XCTAssertGreaterThanOrEqual(allAppsFrame.minY, space.frame.maxY - 2)
+        if shell.height >= shell.width {
+            XCTAssertGreaterThan(allAppsFrame.minY, space.frame.maxY + 8)
+        } else {
+            XCTAssertGreaterThanOrEqual(allAppsFrame.minY, space.frame.maxY - 2)
+        }
 
         mode.tap()
         XCTAssertTrue(trackpad.waitForExistence(timeout: 5))
