@@ -38,6 +38,7 @@ struct MiniPadWorkspace<Video: View>: View {
     @State private var currentForm: MiniPadDisplayForm = .innerPortrait
     @State private var panelCollapsed = false
     @State private var outerCollapsed = true
+    @State private var toolbarExpanded = false
     @State private var trackpad = false
     @State private var dockAtEnd = false
     @State private var cursor: CGPoint?
@@ -274,6 +275,7 @@ struct MiniPadWorkspace<Video: View>: View {
                 activeDesktopDockKey = nil
                 panelCollapsed = false
                 outerCollapsed = true
+                toolbarExpanded = false
             }
         }
         .onChange(of: isRecovering) { _, recovering in
@@ -463,21 +465,56 @@ struct MiniPadWorkspace<Video: View>: View {
             )
             .frame(width: metrics.panelRect.width, height: metrics.panelRect.height)
             .miniPadGlass(sheetShape)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(.white.opacity(0.16))
+                    .frame(height: 0.5)
+                    .allowsHitTesting(false)
+            }
     }
 
-    private func innerPortraitPanel(metrics: MiniPadLayoutMetrics) -> some View {
-        ZStack(alignment: .topLeading) {
+    private var toolbarToggleAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.86)
+    }
+
+    private var toolbarHasActiveState: Bool {
+        trackpad || stickyModifiers.cmd != .off || stickyModifiers.ctrl != .off || stickyModifiers.opt != .off
+    }
+
+    @ViewBuilder
+    private func toolbarToggleButton(metrics: MiniPadLayoutMetrics) -> some View {
+        MiniPadToolbarToggleButton(
+            hasActiveState: toolbarHasActiveState,
+            iconSize: currentForm == .outerPortrait || currentForm == .outerLandscape ? 13 : 14.5
+        ) {
+            withAnimation(toolbarToggleAnimation) {
+                toolbarExpanded = true
+            }
+        }
+        .frame(width: metrics.toolbarButtonRect.width, height: metrics.toolbarButtonRect.height)
+        .offset(x: metrics.toolbarButtonRect.minX, y: metrics.toolbarButtonRect.minY)
+    }
+
+    @ViewBuilder
+    private func innerToolbarLayer(
+        metrics: MiniPadLayoutMetrics,
+        showsDockCapsule: Bool,
+        compact: Bool,
+        dockItems: [MiniPadDockItem],
+        onSelectApp: @escaping (MiniPadDockItem) -> Void
+    ) -> some View {
+        if toolbarExpanded {
             MiniPadFloatingToolbar(
                 trackpad: trackpad,
                 stickyModifiers: stickyModifiers,
-                dockApps: [],
-                showsDockCapsule: false,
-                compact: true,
+                dockApps: dockItems,
+                showsDockCapsule: showsDockCapsule,
+                compact: compact,
                 defaultArrowDirection: defaultArrowDirection,
                 onKey: key,
                 onStickyTap: handleStickyTap,
                 onStickyLock: handleStickyLock,
-                onSelectApp: { _ in },
+                onSelectApp: onSelectApp,
                 onAllApps: { showingAllApps = true },
                 onToggleTrackpad: toggleTrackpad,
                 onCollapse: {
@@ -486,11 +523,23 @@ struct MiniPadWorkspace<Video: View>: View {
                     }
                 },
                 onMore: { showingSessionPanel = true },
-                onArrowFlowerChange: { arrowFlowerState = $0 }
+                onArrowFlowerChange: { arrowFlowerState = $0 },
+                onShrink: {
+                    withAnimation(toolbarToggleAnimation) {
+                        toolbarExpanded = false
+                    }
+                }
             )
             .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
             .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
+            .transition(.scale(scale: 0.92, anchor: .trailing).combined(with: .opacity))
+        } else {
+            toolbarToggleButton(metrics: metrics)
+        }
+    }
 
+    private func innerPortraitPanel(metrics: MiniPadLayoutMetrics) -> some View {
+        ZStack(alignment: .topLeading) {
             bottomGlassSheet(metrics: metrics)
                 .offset(x: metrics.panelRect.minX, y: metrics.panelRect.minY)
 
@@ -500,6 +549,14 @@ struct MiniPadWorkspace<Video: View>: View {
             portraitDockBand(rect: metrics.dockBandRect)
                 .frame(width: metrics.dockBandRect.width, height: metrics.dockBandRect.height)
                 .offset(x: metrics.dockBandRect.minX, y: metrics.dockBandRect.minY)
+
+            innerToolbarLayer(
+                metrics: metrics,
+                showsDockCapsule: false,
+                compact: true,
+                dockItems: [],
+                onSelectApp: { _ in }
+            )
         }
     }
 
@@ -508,32 +565,6 @@ struct MiniPadWorkspace<Video: View>: View {
         let dockItems = makeDockItems(from: catalog)
 
         return ZStack(alignment: .topLeading) {
-            MiniPadFloatingToolbar(
-                trackpad: trackpad,
-                stickyModifiers: stickyModifiers,
-                dockApps: dockItems,
-                showsDockCapsule: true,
-                compact: false,
-                defaultArrowDirection: defaultArrowDirection,
-                onKey: key,
-                onStickyTap: handleStickyTap,
-                onStickyLock: handleStickyLock,
-                onSelectApp: { item in
-                    handleDockItemTap(item, catalog: catalog)
-                },
-                onAllApps: { showingAllApps = true },
-                onToggleTrackpad: toggleTrackpad,
-                onCollapse: {
-                    withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
-                        panelCollapsed = true
-                    }
-                },
-                onMore: { showingSessionPanel = true },
-                onArrowFlowerChange: { arrowFlowerState = $0 }
-            )
-            .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
-            .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
-
             bottomGlassSheet(metrics: metrics)
                 .overlay(alignment: .bottom) {
                     Capsule()
@@ -546,6 +577,16 @@ struct MiniPadWorkspace<Video: View>: View {
 
             inputSurface(metrics: metrics)
                 .disabled(showingEntrance)
+
+            innerToolbarLayer(
+                metrics: metrics,
+                showsDockCapsule: true,
+                compact: false,
+                dockItems: dockItems,
+                onSelectApp: { item in
+                    handleDockItemTap(item, catalog: catalog)
+                }
+            )
         }
     }
 
@@ -666,26 +707,36 @@ struct MiniPadWorkspace<Video: View>: View {
             bottomGlassSheet(metrics: metrics)
                 .offset(x: metrics.panelRect.minX, y: metrics.panelRect.minY)
 
-            MiniPadOuterCompactStrip(
-                trackpad: trackpad,
-                stickyModifiers: stickyModifiers,
-                defaultArrowDirection: defaultArrowDirection,
-                onKey: key,
-                onStickyTap: handleStickyTap,
-                onStickyLock: handleStickyLock,
-                onToggleTrackpad: toggleTrackpad,
-                onCollapse: {
-                    withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
-                        outerCollapsed = true
-                    }
-                },
-                onArrowFlowerChange: { arrowFlowerState = $0 }
-            )
-            .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
-            .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
-
             inputSurface(metrics: metrics)
                 .disabled(showingEntrance)
+
+            if toolbarExpanded {
+                MiniPadOuterCompactStrip(
+                    trackpad: trackpad,
+                    stickyModifiers: stickyModifiers,
+                    defaultArrowDirection: defaultArrowDirection,
+                    onKey: key,
+                    onStickyTap: handleStickyTap,
+                    onStickyLock: handleStickyLock,
+                    onToggleTrackpad: toggleTrackpad,
+                    onCollapse: {
+                        withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
+                            outerCollapsed = true
+                        }
+                    },
+                    onArrowFlowerChange: { arrowFlowerState = $0 },
+                    onShrink: {
+                        withAnimation(toolbarToggleAnimation) {
+                            toolbarExpanded = false
+                        }
+                    }
+                )
+                .frame(width: metrics.toolbarRect.width, height: metrics.toolbarRect.height)
+                .offset(x: metrics.toolbarRect.minX, y: metrics.toolbarRect.minY)
+                .transition(.scale(scale: 0.92, anchor: .trailing).combined(with: .opacity))
+            } else {
+                toolbarToggleButton(metrics: metrics)
+            }
         }
     }
 
@@ -916,7 +967,7 @@ struct MiniPadWorkspace<Video: View>: View {
         }
 
         if queuedKeyCount > 0 {
-            let expandedTop = metrics.toolbarRect.isEmpty ? metrics.panelRect.minY : metrics.toolbarRect.minY
+            let expandedTop = (toolbarExpanded && !metrics.toolbarRect.isEmpty) ? metrics.toolbarRect.minY : metrics.panelRect.minY
             let anchorY = activeCollapsed
                 ? (metrics.screenSize.height - max(14, safeBottom) - 74)
                 : (expandedTop - 24)
@@ -1210,7 +1261,7 @@ struct MiniPadWorkspace<Video: View>: View {
             model.sendMiniPadShortcut("inputSource")
             return
         }
-        if model.controlState?.focus == nil {
+        if !isDesktopMode && model.controlState?.focus == nil {
             model.sendInput(kind: "focus")
         }
         model.sendInput(kind: "key", key: keyName, modifiers: modifiers)
@@ -1229,7 +1280,7 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private func text(_ value: String) {
         guard controllable, !value.isEmpty else { return }
-        if model.controlState?.focus == nil { model.sendInput(kind: "focus") }
+        if !isDesktopMode && model.controlState?.focus == nil { model.sendInput(kind: "focus") }
         model.sendInput(kind: "insertText", text: value)
     }
 
