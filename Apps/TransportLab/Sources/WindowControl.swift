@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 struct WindowInput: Codable {
     var lease: String
@@ -52,11 +53,125 @@ struct WindowInput: Codable {
 
 struct WindowControlState: Codable {
     var focus: String?
+    var textInputActive: Bool? = nil
+}
+
+/// Tracks multi-click state across successive pointer clicks on the host.
+struct HostClickStateTracker {
+    private var lastTime: TimeInterval?
+    private var lastPoint: CGPoint?
+    private var lastRight = false
+    private(set) var count: Int = 0
+
+    mutating func nextClick(
+        at point: CGPoint,
+        right: Bool,
+        time: TimeInterval,
+        interval: TimeInterval = 0.5,
+        maxDistance: CGFloat = 8
+    ) -> Int {
+        if right == lastRight,
+           let prev = lastTime,
+           let prevPt = lastPoint,
+           time >= prev,
+           time - prev <= interval,
+           hypot(point.x - prevPt.x, point.y - prevPt.y) <= maxDistance {
+            count = min(count + 1, 3)
+        } else {
+            count = 1
+        }
+        lastTime = time
+        lastPoint = point
+        lastRight = right
+        return count
+    }
+
+    mutating func reset() {
+        lastTime = nil
+        lastPoint = nil
+        count = 0
+    }
 }
 
 #if os(macOS)
 import AppKit
 import ApplicationServices
+import CryptoKit
+
+@MainActor final class HostCursorTracker {
+    private var lastSentID: String?
+    private var cachedIDs: Set<String> = []
+
+    nonisolated init() {}
+
+    func reset() {
+        lastSentID = nil
+        cachedIDs.removeAll()
+    }
+
+    func nextUpdate() -> RemoteCursorShape? {
+        guard let cursor = NSCursor.currentSystem else { return nil }
+        let image = cursor.image
+        let size = image.size
+        guard size.width.isFinite, size.height.isFinite,
+              size.width >= 2, size.height >= 2,
+              size.width <= 128, size.height <= 128 else { return nil }
+
+        let w = min(128, max(2, Int((size.width * 2).rounded())))
+        let h = min(128, max(2, Int((size.height * 2).rounded())))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: w,
+            pixelsHigh: h,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        image.draw(in: NSRect(x: 0, y: 0, width: w, height: h), from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let png = rep.representation(using: .png, properties: [:]),
+              !png.isEmpty, png.count <= 32 * 1024 else { return nil }
+
+        var hashInput = png
+        hashInput.append(contentsOf: String(format: "%.1f,%.1f,%.1f,%.1f", size.width, size.height, cursor.hotSpot.x, cursor.hotSpot.y).utf8)
+        let id = SHA256.hash(data: hashInput).prefix(8).map { String(format: "%02x", $0) }.joined()
+        if id == lastSentID {
+            return nil
+        }
+        lastSentID = id
+        if cachedIDs.contains(id) {
+            return RemoteCursorShape(
+                id: id,
+                widthPoints: size.width,
+                heightPoints: size.height,
+                hotSpotX: cursor.hotSpot.x,
+                hotSpotY: cursor.hotSpot.y,
+                pngData: nil
+            )
+        }
+        if cachedIDs.count >= 64 {
+            cachedIDs.removeAll()
+        }
+        cachedIDs.insert(id)
+        return RemoteCursorShape(
+            id: id,
+            widthPoints: size.width,
+            heightPoints: size.height,
+            hotSpotX: cursor.hotSpot.x,
+            hotSpotY: cursor.hotSpot.y,
+            pngData: png
+        )
+    }
+}
 
 private extension WindowInput {
     func postSystemShortcut() throws {
@@ -222,6 +337,7 @@ final class HostDisplayPointer {
     let display: RemoteWindow
     private let drag = HostPointerDrag()
     private let dock = MiniPadDockVisibility()
+    private var clickTracker = HostClickStateTracker()
     private var active = true
     private var processing = false
     private var lastSequence = 0
@@ -247,8 +363,25 @@ final class HostDisplayPointer {
     func invalidate() {
         active = false
         desktopFocusToken = ""
+        clickTracker.reset()
         drag.cancel()
         dock.restore()
+    }
+
+    @MainActor func dispatchHover(x: Double, y: Double) {
+        guard active, let id = display.displayID, id == CGMainDisplayID(), CGDisplayIsActive(id) != 0,
+              AXIsProcessTrusted(), x.isFinite, y.isFinite, x >= 0, y >= 0,
+              x < display.widthPoints, y < display.heightPoints else { return }
+        let frame = CGDisplayBounds(id)
+        guard frame.size == CGSize(width: display.widthPoints, height: display.heightPoints) else { return }
+        guard let event = CGEvent(
+            mouseEventSource: nil,
+            mouseType: .mouseMoved,
+            mouseCursorPosition: CGPoint(x: frame.minX + x, y: frame.minY + y),
+            mouseButton: .left
+        ) else { return }
+        event.flags = []
+        event.post(tap: .cghidEventTap)
     }
 
     @MainActor func dispatch(_ input: WindowInput) async throws -> WindowControlState {
@@ -331,17 +464,33 @@ final class HostDisplayPointer {
         let point = CGPoint(x: frame.minX + x, y: frame.minY + y)
         switch input.kind {
         case "dragBegin", "dragMove", "dragEnd":
+            if input.kind == "dragBegin" { clickTracker.reset() }
             do { try drag.handle(input.kind, at: point) }
             catch { drag.cancel(); throw error }
         case "click", "secondary":
             let right = input.kind == "secondary"
             let button: CGMouseButton = right ? .right : .left
+            let clickCount = clickTracker.nextClick(
+                at: point,
+                right: right,
+                time: ProcessInfo.processInfo.systemUptime,
+                interval: max(0.35, NSEvent.doubleClickInterval)
+            )
+            if let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: button) {
+                move.flags = []
+                move.post(tap: .cghidEventTap)
+            }
             guard let down = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseDown : .leftMouseDown, mouseCursorPosition: point, mouseButton: button),
                   let up = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: point, mouseButton: button) else { throw LabError.message("无法创建桌面点击") }
             for event in [down, up] {
                 event.flags = []
-                event.setIntegerValueField(.mouseEventClickState, value: 1)
+                event.setIntegerValueField(.mouseEventClickState, value: Int64(clickCount))
                 event.post(tap: .cghidEventTap)
+            }
+            if !right {
+                try? await Task.sleep(for: .milliseconds(30))
+                let isTextInput = isEditableTextInput(at: point)
+                return WindowControlState(focus: currentState.focus, textInputActive: isTextInput)
             }
         case "scroll":
             guard let dx = input.dx, let dy = input.dy,
@@ -353,6 +502,48 @@ final class HostDisplayPointer {
         default: throw LabError.message("不支持的桌面输入")
         }
         return currentState
+    }
+
+    @MainActor private func isEditableTextInput(at point: CGPoint) -> Bool {
+        func isEditable(_ element: AXUIElement, depth: Int = 0) -> Bool {
+            if (HostWindowControl.attribute(element, kAXEnabledAttribute) as? Bool) == false {
+                return false
+            }
+            let role = HostWindowControl.attribute(element, kAXRoleAttribute) as? String ?? ""
+            let subrole = HostWindowControl.attribute(element, kAXSubroleAttribute) as? String ?? ""
+            if ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) ||
+               ["AXSearchField", "AXSecureTextField"].contains(subrole) {
+                return true
+            }
+            if (HostWindowControl.attribute(element, "AXEditable") as? Bool) == true {
+                return true
+            }
+            var settable = DarwinBoolean(false)
+            if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success,
+               settable.boolValue,
+               HostWindowControl.attribute(element, kAXSelectedTextRangeAttribute) != nil {
+                return true
+            }
+            if depth < 2, ["AXStaticText", "AXGroup", "AXWebArea"].contains(role),
+               let parentRef = HostWindowControl.attribute(element, kAXParentAttribute),
+               CFGetTypeID(parentRef) == AXUIElementGetTypeID() {
+                return isEditable(parentRef as! AXUIElement, depth: depth + 1)
+            }
+            return false
+        }
+
+        let systemWide = AXUIElementCreateSystemWide()
+        if let ref = HostWindowControl.attribute(systemWide, kAXFocusedUIElementAttribute),
+           CFGetTypeID(ref) == AXUIElementGetTypeID(),
+           isEditable(ref as! AXUIElement) {
+            return true
+        }
+        var hit: AXUIElement?
+        if AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &hit) == .success,
+           let hit, isEditable(hit) {
+            return true
+        }
+        return false
     }
 }
 
@@ -369,8 +560,10 @@ final class HostWindowControl {
     private var receipts: [String:(WindowControlState?,String?)] = [:]
     private var focusState: WindowControlState?
     private let drag = HostPointerDrag()
+    private var clickTracker = HostClickStateTracker()
     private var buttonPoint: CGPoint?
     private var button: CGMouseButton = .left
+    private var buttonClickState: Int64 = 1
 
     init(target: RemoteWindow) throws {
         precondition(Thread.isMainThread)
@@ -389,7 +582,7 @@ final class HostWindowControl {
     }
     func invalidate() {
         precondition(Thread.isMainThread)
-        active=false;drag.cancel();releaseButton();focusState=nil
+        active=false;clickTracker.reset();drag.cancel();releaseButton();focusState=nil
         let old=pending;pending=[]
         old.forEach { $0.3(nil,"窗口已切换，输入已取消") }
     }
@@ -481,10 +674,10 @@ final class HostWindowControl {
         NSLog("KKRemote input focus failed target=%u process=%d front=%d",target.number,target.processID,NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)
         throw LabError.message("目标窗口未能置前，请关闭遮挡界面后重试")
     }
-    private func mouse(_ type:CGEventType,point:CGPoint,button:CGMouseButton) throws {
+    private func mouse(_ type:CGEventType,point:CGPoint,button:CGMouseButton,clickState:Int64 = 1) throws {
         _=try validate()
         guard let event=CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:point,mouseButton:button) else { throw LabError.message("无法创建点击事件") }
-        event.flags=[];event.setIntegerValueField(.mouseEventClickState,value:1)
+        event.flags=[];event.setIntegerValueField(.mouseEventClickState,value:clickState)
         try requireUncovered(point)
         event.post(tap:.cghidEventTap)
     }
@@ -511,14 +704,17 @@ final class HostWindowControl {
     }
     private func releaseButton() {
         guard let point=buttonPoint else { return };buttonPoint=nil
+        let clickState=buttonClickState;buttonClickState=1
         let type:CGEventType=button == .right ? .rightMouseUp:.leftMouseUp
         let event=CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:point,mouseButton:button)
-        event?.flags=[];event?.setIntegerValueField(.mouseEventClickState,value:1);event?.post(tap:.cghidEventTap)
+        event?.flags=[];event?.setIntegerValueField(.mouseEventClickState,value:clickState);event?.post(tap:.cghidEventTap)
     }
     @MainActor private func click(_ point:CGPoint,right:Bool = false) async throws {
+        let clickCount=Int64(clickTracker.nextClick(at:point,right:right,time:ProcessInfo.processInfo.systemUptime,interval:max(0.35,NSEvent.doubleClickInterval)))
         button=right ? .right:.left
+        buttonClickState=clickCount
         try mouse(.mouseMoved,point:point,button:button)
-        try mouse(right ? .rightMouseDown:.leftMouseDown,point:point,button:button)
+        try mouse(right ? .rightMouseDown:.leftMouseDown,point:point,button:button,clickState:clickCount)
         buttonPoint=point
         defer { releaseButton() }
         try await Task.sleep(for:.milliseconds(25))
@@ -546,7 +742,7 @@ final class HostWindowControl {
         case "dragCancel":
             drag.cancel()
         case "dragBegin", "dragMove", "dragEnd":
-            if input.kind == "dragBegin" { try await focus() }
+            if input.kind == "dragBegin" { clickTracker.reset(); try await focus() }
             let frame = try validate()
             let point = CGPoint(x: frame.minX + input.x!, y: frame.minY + input.y!)
             try requireUncovered(point)

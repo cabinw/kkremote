@@ -58,6 +58,15 @@ struct MiniPadPreview: Codable, Equatable {
     }
 }
 
+struct RemoteCursorShape: Codable, Equatable {
+    let id: String
+    let widthPoints: Double
+    let heightPoints: Double
+    let hotSpotX: Double
+    let hotSpotY: Double
+    var pngData: Data? = nil
+}
+
 struct WindowMessage: Codable {
     static let version = 1
     var version = Self.version
@@ -89,6 +98,9 @@ struct WindowMessage: Codable {
     var resumeToken: String? = nil
     var fastResumeTTLSeconds: Int? = nil
     var resumed: Bool? = nil
+    var cursor: RemoteCursorShape? = nil
+    var pointerX: Double? = nil
+    var pointerY: Double? = nil
 
     func preview(for request: String?, window: String?, media: String?) -> MiniPadPreview? {
         guard action == "miniPadPreview", let request, request == requestID,

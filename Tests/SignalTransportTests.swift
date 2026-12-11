@@ -229,6 +229,70 @@ enum SignalTransportTests {
         require(decodedSelected.controlState?.focus == "desktop-session-token",
                 "selected WindowMessage round-trips initial Desktop Mode controlState.focus")
 
+        var tracker = HostClickStateTracker()
+        let p0 = CGPoint(x: 100, y: 200)
+        require(tracker.nextClick(at: p0, right: false, time: 10.0) == 1 && tracker.count == 1, "first click is 1")
+        require(tracker.nextClick(at: CGPoint(x: 104, y: 203), right: false, time: 10.25) == 2 && tracker.count == 2,
+                "second click within interval and distance is 2")
+        require(tracker.nextClick(at: CGPoint(x: 102, y: 199), right: false, time: 10.45) == 3 && tracker.count == 3,
+                "third click within interval and distance is 3")
+        require(tracker.nextClick(at: p0, right: false, time: 10.60) == 3 && tracker.count == 3,
+                "fourth click clamps at 3")
+        require(tracker.nextClick(at: p0, right: false, time: 11.20) == 1 && tracker.count == 1,
+                "click exceeding interval resets to 1")
+        require(tracker.nextClick(at: CGPoint(x: 110, y: 200), right: false, time: 11.30) == 1 && tracker.count == 1,
+                "click exceeding distance resets to 1")
+        require(tracker.nextClick(at: CGPoint(x: 110, y: 200), right: true, time: 11.40) == 1 && tracker.count == 1,
+                "switching left to right resets to 1")
+        require(tracker.nextClick(at: CGPoint(x: 110, y: 200), right: true, time: 11.50) == 2 && tracker.count == 2,
+                "consecutive right clicks increment to 2")
+        require(tracker.nextClick(at: CGPoint(x: 110, y: 200), right: false, time: 11.60) == 1 && tracker.count == 1,
+                "switching right to left resets to 1")
+        tracker.reset()
+        require(tracker.count == 0, "reset clears click count")
+        require(tracker.nextClick(at: p0, right: false, time: 11.65) == 1 && tracker.count == 1,
+                "click after reset starts at 1")
+
+        let cursorShape = RemoteCursorShape(
+            id: "0123456789abcdef",
+            widthPoints: 24,
+            heightPoints: 24,
+            hotSpotX: 4.5,
+            hotSpotY: 3.5,
+            pngData: Data([0x89, 0x50, 0x4E, 0x47])
+        )
+        let decodedShape = try JSONDecoder().decode(RemoteCursorShape.self, from: JSONEncoder().encode(cursorShape))
+        require(decodedShape == cursorShape, "RemoteCursorShape JSON round-trip")
+
+        let hoverMsg = WindowMessage(
+            action: "pointerHover",
+            requestID: "hover-1",
+            windowID: "desktop",
+            mediaSession: "media",
+            controlLease: "lease",
+            pointerX: 123.5,
+            pointerY: 456.25
+        )
+        let decodedHover = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(hoverMsg))
+        require(decodedHover.action == "pointerHover" && decodedHover.pointerX == 123.5 && decodedHover.pointerY == 456.25 &&
+                decodedHover.controlLease == "lease", "pointerHover WindowMessage JSON round-trip")
+
+        let cursorMsg = WindowMessage(
+            action: "cursorShape",
+            requestID: "cursor-1",
+            windowID: "desktop",
+            mediaSession: "media",
+            cursor: cursorShape
+        )
+        let decodedCursorMsg = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(cursorMsg))
+        require(decodedCursorMsg.action == "cursorShape" && decodedCursorMsg.cursor == cursorShape,
+                "cursorShape WindowMessage JSON round-trip")
+
+        let textState = WindowControlState(focus: "desktop-token", textInputActive: true)
+        let decodedTextState = try JSONDecoder().decode(WindowControlState.self, from: JSONEncoder().encode(textState))
+        require(decodedTextState.focus == "desktop-token" && decodedTextState.textInputActive == true,
+                "WindowControlState textInputActive JSON round-trip")
+
         print("PASS: Mini Pad capability, desktop pixel fitting, drag release and Dock restoration")
     }
 

@@ -110,6 +110,12 @@ final class LabModel: ObservableObject {
     @Published private(set) var miniPadPreview: MiniPadPreview?
     @Published private(set) var miniPadControlSupported = false
     private var miniPadActive = false
+    @Published private(set) var remoteCursor: RemoteCursorShape?
+    @Published private(set) var textInputActivationID = 0
+    private var remoteCursorPNGCache: [String: Data] = [:]
+    private var hoverPoint: CGPoint?
+    private var hoverWork: DispatchWorkItem?
+    private var lastHoverSentAt: TimeInterval = 0
     @Published private(set) var physicalKeyboardSupported = false
     @Published private(set) var windowShortcutsSupported = false
     var sharesMainDisplay = false
@@ -184,6 +190,8 @@ final class LabModel: ObservableObject {
     private var dockCatalogMonitor: Task<Void, Never>?
     private var displayPointer: HostDisplayPointer?
     private var hostControl: HostWindowControl?
+    private let cursorTracker = HostCursorTracker()
+    private var cursorMonitorTask: Task<Void, Never>?
     #endif
 
     var preferredFrontmostWindow: RemoteWindow? {
@@ -573,6 +581,44 @@ final class LabModel: ObservableObject {
         guard delta != .zero else { return }
         sendInput(kind:"scroll",x:scrollPoint.x,y:scrollPoint.y,dx:max(-1000,min(1000,delta.width)),dy:max(-1000,min(1000,delta.height)))
     }
+
+    func remoteCursorPNG(for shape: RemoteCursorShape) -> Data? {
+        shape.pngData ?? remoteCursorPNGCache[shape.id]
+    }
+
+    func queuePointerHover(point: CGPoint) {
+        guard canControl, let window = selectedRemoteWindow, window.displayID != nil, miniPadControlSupported else { return }
+        hoverPoint = point
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastHoverSentAt >= 0.025 {
+            flushPointerHover()
+        } else if hoverWork == nil {
+            let work = DispatchWorkItem { [weak self] in
+                self?.flushPointerHover()
+            }
+            hoverWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025, execute: work)
+        }
+    }
+
+    private func flushPointerHover() {
+        hoverWork?.cancel()
+        hoverWork = nil
+        guard let point = hoverPoint else { return }
+        hoverPoint = nil
+        guard canControl, let window = selectedRemoteWindow, window.displayID != nil,
+              miniPadControlSupported, let media = expectedMediaSession, let lease = controlLease else { return }
+        lastHoverSentAt = ProcessInfo.processInfo.systemUptime
+        sendWindow(WindowMessage(
+            action: "pointerHover",
+            requestID: UUID().uuidString,
+            windowID: window.id,
+            mediaSession: media,
+            controlLease: lease,
+            pointerX: point.x,
+            pointerY: point.y
+        ))
+    }
     func setMiniPadActive(_ active: Bool) {
         guard miniPadActive != active else { return }
         miniPadActive = active
@@ -659,7 +705,15 @@ final class LabModel: ObservableObject {
     private func resetControl() {
         releaseAbandonedDrag()
         scrollWork?.cancel();scrollWork=nil;scrollDelta = .zero
+        hoverWork?.cancel(); hoverWork = nil; hoverPoint = nil; lastHoverSentAt = 0
+        remoteCursor = nil; remoteCursorPNGCache.removeAll(); textInputActivationID = 0
         #if os(macOS)
+        cursorMonitorTask?.cancel(); cursorMonitorTask = nil
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { cursorTracker.reset() }
+        } else {
+            Task { @MainActor [weak self] in self?.cursorTracker.reset() }
+        }
         displayPointer?.invalidate();displayPointer=nil;hostControl?.invalidate();hostControl=nil
         #endif
         controlLease=nil;controlState=nil;controlError=nil;queuedInputs.removeAll();inputQueueCount=0
@@ -720,6 +774,7 @@ final class LabModel: ObservableObject {
     private func stopMedia(completion: @escaping () -> Void) {
         #if os(macOS)
         previewCapture?.cancel(); previewCapture = nil
+        cursorMonitorTask?.cancel(); cursorMonitorTask = nil
         #endif
         miniPadPreview = nil
         resetControl()
@@ -745,8 +800,22 @@ final class LabModel: ObservableObject {
             if pending.kind == "dragEnd" || pending.kind == "dragCancel" { mayHaveActiveDrag = false }
             controlError=nil
             if let state=command.controlState { controlState=state }
+            if pending.kind == "click", command.controlState?.textInputActive == true {
+                textInputActivationID += 1
+            }
             inputAcknowledged += 1;inputQueueCount=queuedInputs.count
             sendNextInput()
+        case "cursorShape":
+            guard command.windowID == selectedRemoteWindow?.id,
+                  command.mediaSession == expectedMediaSession,
+                  let shape = command.cursor else { return }
+            if let png = shape.pngData {
+                if remoteCursorPNGCache[shape.id] == nil, remoteCursorPNGCache.count >= 64 {
+                    remoteCursorPNGCache.removeAll()
+                }
+                remoteCursorPNGCache[shape.id] = png
+            }
+            remoteCursor = shape
         case "miniPadPreview":
             guard miniPadActive, !windowBusy,
                   let preview = command.preview(for: previewRequestID, window: selectedRemoteWindow?.id,
@@ -864,6 +933,33 @@ final class LabModel: ObservableObject {
             }
         }
     }
+
+    @MainActor private func pushCursorShapeIfChanged() {
+        guard mode == "host", sharesMainDisplay, enablesWindowControl, !windowBusy,
+              displayPointer != nil,
+              let windowID = selectedRemoteWindow?.id,
+              let media = expectedMediaSession,
+              let shape = cursorTracker.nextUpdate() else { return }
+        sendWindow(WindowMessage(
+            action: "cursorShape",
+            requestID: UUID().uuidString,
+            windowID: windowID,
+            mediaSession: media,
+            cursor: shape
+        ))
+    }
+
+    @MainActor private func startCursorMonitor(generation token: UUID) {
+        cursorMonitorTask?.cancel()
+        cursorMonitorTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self, self.generation == token,
+                      self.displayPointer != nil, self.running, !self.windowBusy else { return }
+                self.pushCursorShapeIfChanged()
+            }
+        }
+    }
     #endif
 
     private func receiveHostWindow(_ command: WindowMessage) {
@@ -881,6 +977,18 @@ final class LabModel: ObservableObject {
                 sendWindow(WindowMessage(action: "miniPadModeError", requestID: command.requestID, mediaSession: command.mediaSession,
                                          error: error.localizedDescription, controlLease: pointer.lease))
             }
+        case "pointerHover":
+            guard sharesMainDisplay, enablesWindowControl, !windowBusy, let pointer = displayPointer,
+                  command.windowID == selectedRemoteWindow?.id, command.mediaSession == expectedMediaSession,
+                  command.controlLease == pointer.lease, let x = command.pointerX, let y = command.pointerY else { return }
+            Task { @MainActor [weak self, weak pointer] in
+                guard let self, let pointer, self.generation == token, self.displayPointer === pointer, !self.windowBusy else { return }
+                pointer.dispatchHover(x: x, y: y)
+                self.pushCursorShapeIfChanged()
+                try? await Task.sleep(for: .milliseconds(16))
+                guard self.generation == token, self.displayPointer === pointer, !self.windowBusy else { return }
+                self.pushCursorShapeIfChanged()
+            }
         case "input":
             if let pointer=displayPointer, sharesMainDisplay, enablesWindowControl, !windowBusy,
                command.windowID == selectedRemoteWindow?.id, command.mediaSession == expectedMediaSession,
@@ -891,6 +999,7 @@ final class LabModel: ObservableObject {
                     do { state = try await pointer.dispatch(input) } catch { failure = error.localizedDescription }
                     guard self.generation == token, self.displayPointer === pointer else { return }
                     self.sendWindow(WindowMessage(action: "inputResult", requestID: command.requestID, error: failure, controlState: state))
+                    self.pushCursorShapeIfChanged()
                 }
                 return
             }
@@ -1046,6 +1155,11 @@ final class LabModel: ObservableObject {
                     controlState:initialControlState))
                 self.pendingWindowRequest=nil;self.pendingWindowTarget=nil;self.pendingWindowViewport=nil;self.windowBusy=false
                 #if os(macOS)
+                if self.displayPointer != nil {
+                    self.cursorTracker.reset()
+                    self.startCursorMonitor(generation: token)
+                    self.pushCursorShapeIfChanged()
+                }
                 if self.previewRequestID == request, let accepted, let media = self.expectedMediaSession {
                     self.previewRequestID = nil
                     self.previewCapture = Task { @MainActor [weak self] in
@@ -1383,6 +1497,11 @@ final class LabModel: ObservableObject {
                 ))
                 self.engine?.startOffer()
                 #if os(macOS)
+                if self.displayPointer != nil {
+                    self.cursorTracker.reset()
+                    self.startCursorMonitor(generation: token)
+                    self.pushCursorShapeIfChanged()
+                }
                 if self.sharesWallpaper { self.sendHostWallpaperIfNeeded(force: false) }
                 #endif
             } catch {
@@ -1403,6 +1522,7 @@ final class LabModel: ObservableObject {
         #if os(macOS)
         dockCatalogMonitor?.cancel(); dockCatalogMonitor = nil
         previewCapture?.cancel(); previewCapture = nil
+        cursorMonitorTask?.cancel(); cursorMonitorTask = nil
         wallpaperPushTask?.cancel(); wallpaperPushTask = nil
         sentWallpaperForSession = nil
         hostWallpaperStatus = "等待连接"
