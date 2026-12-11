@@ -1,17 +1,74 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 
 private struct MiniPadKeyStyle: ButtonStyle {
+    enum Kind {
+        case standard
+        case function
+        case primary
+    }
+
     var icon: String?
     var title: String
     var fontSize: CGFloat
     var capHeight: CGFloat
     var radius: CGFloat
-    var background: Color = .white
-    var foreground: Color = .black
+    var kind: Kind = .standard
     var showsLanguage = false
 
     func makeBody(configuration: Configuration) -> some View {
+        MiniPadKeyCapContent(
+            icon: icon,
+            title: title,
+            fontSize: fontSize,
+            capHeight: capHeight,
+            radius: radius,
+            kind: kind,
+            showsLanguage: showsLanguage,
+            isPressed: configuration.isPressed
+        )
+    }
+}
+
+private struct MiniPadKeyCapContent: View {
+    var icon: String?
+    var title: String
+    var fontSize: CGFloat
+    var capHeight: CGFloat
+    var radius: CGFloat
+    var kind: MiniPadKeyStyle.Kind
+    var showsLanguage: Bool
+    var isPressed: Bool
+
+    private var gradientColors: [Color] {
+        if isPressed {
+            switch kind {
+            case .primary:
+                return [Color(red: 0.36, green: 0.68, blue: 1.0), Color(red: 0.24, green: 0.54, blue: 0.96)]
+            case .standard, .function:
+                return [.white.opacity(0.40), .white.opacity(0.28)]
+            }
+        }
+        switch kind {
+        case .standard:
+            return [.white.opacity(0.17), .white.opacity(0.11)]
+        case .function:
+            return [.white.opacity(0.10), .white.opacity(0.06)]
+        case .primary:
+            return [Color(red: 0.294, green: 0.616, blue: 1.0), Color(red: 0.184, green: 0.482, blue: 0.941)]
+        }
+    }
+
+    private var topHighlightOpacity: Double {
+        switch kind {
+        case .standard: return 0.35
+        case .function: return 0.22
+        case .primary: return 0.50
+        }
+    }
+
+    var body: some View {
         Group {
             if let icon {
                 Image(systemName: icon).font(.system(size: fontSize, weight: .regular))
@@ -19,33 +76,98 @@ private struct MiniPadKeyStyle: ButtonStyle {
                 Text(verbatim: title).font(.system(size: fontSize)).lineLimit(1)
             }
         }
-        .foregroundStyle(foreground)
+        .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
         .frame(height: capHeight)
         .background {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(background)
-                .shadow(color: .black.opacity(0.08), radius: 0.55, x: 0, y: 0.75)
+                .fill(LinearGradient(colors: gradientColors, startPoint: .top, endPoint: .bottom))
+                .shadow(color: .black.opacity(0.30), radius: 0.6, x: 0, y: 1)
         }
-        .overlay {
+        .overlay(alignment: .top) {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(MiniPadPalette.edge, lineWidth: 0.6)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(topHighlightOpacity), .clear],
+                        startPoint: .top,
+                        endPoint: .center
+                    ),
+                    lineWidth: 0.5
+                )
         }
         .overlay(alignment: .bottomTrailing) {
             if showsLanguage {
                 Text(verbatim: "A").font(.system(size: capHeight * 0.21))
-                    .foregroundStyle(Color(white: 0.79))
+                    .foregroundStyle(.white.opacity(0.48))
                     .padding(.trailing, capHeight * 0.10).padding(.bottom, capHeight * 0.10)
                     .accessibilityHidden(true)
             }
         }
-        .overlay {
-            if configuration.isPressed {
-                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.black.opacity(0.13))
-            }
-        }
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
+    }
+}
+
+private struct MiniPadGlobeKey: View {
+    let size: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+    let radius: CGFloat
+    let onTap: () -> Void
+    let onLongPress: () -> Void
+
+    @State private var isPressed = false
+    @State private var longPressed = false
+    @State private var holdTask: Task<Void, Never>?
+
+    var body: some View {
+        MiniPadKeyCapContent(
+            icon: "globe",
+            title: "System keyboard",
+            fontSize: size,
+            capHeight: height,
+            radius: radius,
+            kind: .function,
+            showsLanguage: false,
+            isPressed: isPressed
+        )
+        .frame(width: width, height: height)
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    guard !isPressed else { return }
+                    isPressed = true
+                    longPressed = false
+                    holdTask?.cancel()
+                    holdTask = Task { @MainActor in
+                        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                        guard !Task.isCancelled, isPressed else { return }
+                        longPressed = true
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        onLongPress()
+                    }
+                }
+                .onEnded { value in
+                    holdTask?.cancel()
+                    holdTask = nil
+                    let triggeredLongPress = longPressed
+                    isPressed = false
+                    longPressed = false
+                    if !triggeredLongPress, hypot(value.translation.width, value.translation.height) < 60 {
+                        onTap()
+                    }
+                }
+        )
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+            isPressed = false
+            longPressed = false
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("切换输入法，长按打开系统键盘")
+        .accessibilityIdentifier("miniPadKey-SystemInput")
     }
 }
 
@@ -89,7 +211,7 @@ struct MiniPadShortcutRow: View {
                                 .buttonStyle(MiniPadKeyStyle(title: shortcut.title,
                                     fontSize: min(h * 0.43, (index == 0 ? 20 : 15) * scale),
                                     capHeight: min(h, 33.3 * scale), radius: 8 * scale,
-                                    background: MiniPadPalette.secondarySurface, foreground: MiniPadPalette.primaryText))
+                                    kind: .function))
                                 .frame(width: shortcut.width * scale, height: h)
                                 .accessibilityLabel(shortcut.id == "Copy" || shortcut.id == "Paste" ? shortcut.id : shortcut.title)
                                 .accessibilityIdentifier("miniPadShortcut-\(shortcut.id)")
@@ -108,11 +230,520 @@ struct MiniPadShortcutRow: View {
     }
 }
 
+struct MiniPadDockItem: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let iconData: Data?
+    let isSelected: Bool
+}
+
+struct MiniPadPortraitStrip: View {
+    let trackpad: Bool
+    let stickyModifiers: MiniPadStickyModifiers
+    var defaultArrowDirection: MiniPadArrowDirection = .right
+    let onKey: (String, [String]) -> Void
+    let onStickyTap: (String) -> Void
+    let onStickyLock: (String) -> Void
+    let onToggleTrackpad: (Bool) -> Void
+    let onCollapse: () -> Void
+    var onArrowFlowerChange: (MiniPadArrowFlowerState?) -> Void = { _ in }
+
+    private var hasExtraStickyActive: Bool {
+        stickyModifiers.ctrl != .off || stickyModifiers.opt != .off
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            stripButton("esc", id: "Escape", label: "退出", width: 46) { onKey("escape", []) }
+            stripButton("⇧⇥", id: "ShiftTab", label: "切换模式", width: 40) { onKey("tab", ["shift"]) }
+            stripButton("⌃C", id: "Interrupt", label: "中断", width: 40) { onKey("c", ["ctrl"]) }
+            stripButton("/", id: "Slash", label: "斜杠", width: 34) { onKey("/", []) }
+            stripButton("@", id: "At", label: "艾特", width: 34) { onKey("2", ["shift"]) }
+            stripButton("⇧↵", id: "ShiftReturn", label: "换行", width: 40) { onKey("return", ["shift"]) }
+            MiniPadArrowButton(
+                defaultDirection: defaultArrowDirection,
+                width: 38,
+                height: 34,
+                isCompact: false,
+                onSend: { onKey($0.keyName, []) },
+                onFlowerChange: onArrowFlowerChange
+            )
+
+            Spacer(minLength: 2)
+
+            stickyCommandButton
+            segmentedModeToggle
+            collapseButton
+        }
+        .frame(height: 34)
+        .accessibilityIdentifier("miniPadPortraitStrip")
+    }
+
+    private func stripButton(_ title: String, id: String, label: String, width: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+        }
+        .buttonStyle(MiniPadStripCapsuleStyle(width: width, height: 34, isActive: false))
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("miniPadShortcut-\(id)")
+    }
+
+    private var stickyCommandButton: some View {
+        let active = stickyModifiers.cmd != .off || hasExtraStickyActive
+        return Button {
+            onStickyTap("cmd")
+        } label: {
+            Text(verbatim: "⌘")
+        }
+        .buttonStyle(MiniPadStripCapsuleStyle(width: 38, height: 34, isActive: active))
+        .contextMenu {
+            Button {
+                onStickyTap("ctrl")
+            } label: {
+                Label(stickyModifiers.ctrl == .off ? "⌃ Control" : "⌃ Control（已启用）", systemImage: "control")
+            }
+            Button {
+                onStickyTap("opt")
+            } label: {
+                Label(stickyModifiers.opt == .off ? "⌥ Option" : "⌥ Option（已启用）", systemImage: "option")
+            }
+            Button {
+                onStickyLock("cmd")
+            } label: {
+                Label(stickyModifiers.cmd == .locked ? "解锁 ⌘ Command" : "锁定 ⌘ Command", systemImage: "command")
+            }
+        }
+        .accessibilityLabel("Command 修饰键，长按选择 Control 或 Option")
+        .accessibilityIdentifier("miniPadShortcut-Command")
+    }
+
+    private var segmentedModeToggle: some View {
+        Button {
+            onToggleTrackpad(!trackpad)
+        } label: {
+            HStack(spacing: 0) {
+                Image(systemName: "keyboard")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(trackpad ? .white : .black)
+                    .frame(width: 40, height: 30)
+                    .background {
+                        if !trackpad {
+                            Capsule().fill(.white.opacity(0.85))
+                        }
+                    }
+                Image(systemName: "rectangle.split.2x1")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(trackpad ? .black : .white)
+                    .frame(width: 40, height: 30)
+                    .background {
+                        if trackpad {
+                            Capsule().fill(.white.opacity(0.85))
+                        }
+                    }
+            }
+            .padding(2)
+            .frame(height: 34)
+            .background {
+                Capsule()
+                    .fill(.white.opacity(0.08))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(trackpad ? "切换到键盘" : "切换到触控板")
+        .accessibilityIdentifier("miniPadInputMode")
+    }
+
+    private var collapseButton: some View {
+        Button(action: onCollapse) {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background {
+                    Capsule()
+                        .fill(.white.opacity(0.08))
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("收起键盘面板")
+        .accessibilityIdentifier("miniPadCollapsePanel")
+    }
+}
+
+struct MiniPadLandscapeToolbar: View {
+    let trackpad: Bool
+    let stickyModifiers: MiniPadStickyModifiers
+    let dockApps: [MiniPadDockItem]
+    var defaultArrowDirection: MiniPadArrowDirection = .right
+    let onKey: (String, [String]) -> Void
+    let onStickyTap: (String) -> Void
+    let onStickyLock: (String) -> Void
+    let onSelectApp: (MiniPadDockItem) -> Void
+    let onAllApps: () -> Void
+    let onToggleTrackpad: (Bool) -> Void
+    let onMore: () -> Void
+    var onArrowFlowerChange: (MiniPadArrowFlowerState?) -> Void = { _ in }
+
+    var body: some View {
+        MiniPadGlassContainer(spacing: 10) {
+            // 1. esc
+            Button {
+                onKey("escape", [])
+            } label: {
+                Text("esc")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 40)
+            }
+            .buttonStyle(.plain)
+            .padding(2)
+            .frame(height: 44)
+            .miniPadGlass(Capsule(), interactive: true)
+            .accessibilityLabel("退出")
+            .accessibilityIdentifier("miniPadShortcut-Escape")
+
+            // 2. Dock capsule (All Apps + first 6 app icons)
+            HStack(spacing: 0) {
+                Button(action: onAllApps) {
+                    Image(systemName: "square.grid.3x3")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 40)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("全部应用")
+                .accessibilityIdentifier("miniPadAllApps")
+
+                HStack(spacing: 7) {
+                    ForEach(Array(dockApps.prefix(6))) { app in
+                        Button {
+                            onSelectApp(app)
+                        } label: {
+                            dockIconView(app)
+                                .frame(width: 28, height: 28)
+                                .overlay(alignment: .bottom) {
+                                    if app.isSelected {
+                                        Circle()
+                                            .fill(.white)
+                                            .frame(width: 4, height: 4)
+                                            .offset(y: 4)
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(app.name)
+                    }
+                }
+                .padding(.leading, 2)
+                .padding(.trailing, 8)
+            }
+            .padding(2)
+            .frame(height: 44)
+            .miniPadGlass(Capsule(), interactive: true)
+
+            // 3. Vibe capsule
+            HStack(spacing: 0) {
+                toolbarKey("⇧⇥", id: "ShiftTab", label: "切换模式", width: 46) { onKey("tab", ["shift"]) }
+                toolbarKey("⌃C", id: "Interrupt", label: "中断", width: 46) { onKey("c", ["ctrl"]) }
+                capsuleDivider
+                toolbarKey("/", id: "Slash", label: "斜杠", width: 40) { onKey("/", []) }
+                toolbarKey("@", id: "At", label: "艾特", width: 40) { onKey("2", ["shift"]) }
+                toolbarKey("⇧↵", id: "ShiftReturn", label: "换行", width: 46) { onKey("return", ["shift"]) }
+                capsuleDivider
+                MiniPadArrowButton(
+                    defaultDirection: defaultArrowDirection,
+                    width: 40,
+                    height: 40,
+                    isCompact: false,
+                    onSend: { onKey($0.keyName, []) },
+                    onFlowerChange: onArrowFlowerChange
+                )
+            }
+            .padding(2)
+            .frame(height: 44)
+            .miniPadGlass(Capsule(), interactive: true)
+
+            Spacer(minLength: 0)
+
+            // 4. Sticky modifiers capsule
+            HStack(spacing: 0) {
+                stickyKey("⌃", modifier: "ctrl", id: "Control", label: "Control 修饰键")
+                stickyKey("⌥", modifier: "opt", id: "Option", label: "Option 修饰键")
+                stickyKey("⌘", modifier: "cmd", id: "Command", label: "Command 修饰键")
+            }
+            .padding(2)
+            .frame(height: 44)
+            .miniPadGlass(Capsule(), interactive: true)
+
+            // 5. Keyboard / Trackpad toggle
+            Button {
+                onToggleTrackpad(!trackpad)
+            } label: {
+                HStack(spacing: 0) {
+                    Image(systemName: "keyboard")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(trackpad ? .white : .black)
+                        .frame(width: 46, height: 40)
+                        .background {
+                            if !trackpad {
+                                Capsule().fill(.white.opacity(0.85))
+                            }
+                        }
+                    Image(systemName: "rectangle.split.2x1")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(trackpad ? .black : .white)
+                        .frame(width: 46, height: 40)
+                        .background {
+                            if trackpad {
+                                Capsule().fill(.white.opacity(0.85))
+                            }
+                        }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(2)
+            .frame(height: 44)
+            .miniPadGlass(Capsule(), interactive: true)
+            .accessibilityLabel(trackpad ? "切换到键盘" : "切换到触控板")
+            .accessibilityIdentifier("miniPadInputMode")
+
+            // 6. More / Session
+            Button(action: onMore) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+            }
+            .buttonStyle(.plain)
+            .padding(2)
+            .frame(height: 44)
+            .miniPadGlass(Capsule(), interactive: true)
+            .accessibilityLabel("会话与更多")
+            .accessibilityIdentifier("miniPadMore")
+        }
+        .frame(height: 44)
+        .accessibilityIdentifier("miniPadLandscapeToolbar")
+    }
+
+    private func toolbarKey(_ title: String, id: String, label: String, width: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: width, height: 40)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("miniPadShortcut-\(id)")
+    }
+
+    private func stickyKey(_ title: String, modifier: String, id: String, label: String) -> some View {
+        let state = stickyModifiers.state(for: modifier)
+        let active = state != .off
+        return Button {
+            onStickyTap(modifier)
+        } label: {
+            Text(verbatim: title)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(active ? Color(red: 0.839, green: 0.922, blue: 1.0) : .white)
+                .frame(width: 40, height: 40)
+                .background {
+                    if active {
+                        Capsule()
+                            .fill(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.25))
+                            .overlay(Capsule().strokeBorder(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.50), lineWidth: 0.5))
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45)
+                .onEnded { _ in onStickyLock(modifier) }
+        )
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("miniPadShortcut-\(id)")
+    }
+
+    private var capsuleDivider: some View {
+        Rectangle()
+            .fill(.white.opacity(0.25))
+            .frame(width: 0.5, height: 22)
+            .padding(.horizontal, 2)
+    }
+
+    @ViewBuilder
+    private func dockIconView(_ app: MiniPadDockItem) -> some View {
+        if let data = app.iconData, let image = UIImage(data: data) {
+            Image(uiImage: image.withRenderingMode(.alwaysOriginal))
+                .resizable()
+                .scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(.white.opacity(0.18))
+                Text(verbatim: String(app.name.prefix(1)))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+        }
+    }
+}
+
+struct MiniPadOuterCompactStrip: View {
+    let trackpad: Bool
+    let stickyModifiers: MiniPadStickyModifiers
+    var defaultArrowDirection: MiniPadArrowDirection = .right
+    let onKey: (String, [String]) -> Void
+    let onStickyTap: (String) -> Void
+    let onStickyLock: (String) -> Void
+    let onToggleTrackpad: (Bool) -> Void
+    let onCollapse: () -> Void
+    var onArrowFlowerChange: (MiniPadArrowFlowerState?) -> Void = { _ in }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button {
+                onKey("escape", [])
+            } label: {
+                Text("esc")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 30)
+            }
+            .buttonStyle(.plain)
+            .padding(2)
+            .frame(height: 34)
+            .miniPadGlass(Capsule(), interactive: true)
+            .accessibilityLabel("退出")
+            .accessibilityIdentifier("miniPadShortcut-Escape")
+
+            HStack(spacing: 0) {
+                compactKey("⇧⇥", id: "ShiftTab", label: "切换模式", width: 34) { onKey("tab", ["shift"]) }
+                compactKey("⌃C", id: "Interrupt", label: "中断", width: 34) { onKey("c", ["ctrl"]) }
+                compactKey("/", id: "Slash", label: "斜杠", width: 26) { onKey("/", []) }
+                compactKey("@", id: "At", label: "艾特", width: 26) { onKey("2", ["shift"]) }
+                compactKey("⇧↵", id: "ShiftReturn", label: "换行", width: 34) { onKey("return", ["shift"]) }
+                MiniPadArrowButton(
+                    defaultDirection: defaultArrowDirection,
+                    width: 30,
+                    height: 30,
+                    isCompact: true,
+                    onSend: { onKey($0.keyName, []) },
+                    onFlowerChange: onArrowFlowerChange
+                )
+            }
+            .padding(2)
+            .frame(height: 34)
+            .miniPadGlass(Capsule(), interactive: true)
+
+            Spacer(minLength: 2)
+
+            HStack(spacing: 0) {
+                let cmdActive = stickyModifiers.cmd != .off || stickyModifiers.ctrl != .off || stickyModifiers.opt != .off
+                Button {
+                    onStickyTap("cmd")
+                } label: {
+                    Text(verbatim: "⌘")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(cmdActive ? Color(red: 0.839, green: 0.922, blue: 1.0) : .white)
+                        .frame(width: 32, height: 30)
+                        .background {
+                            if cmdActive {
+                                Capsule().fill(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.25))
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("⌃ Control") { onStickyTap("ctrl") }
+                    Button("⌥ Option") { onStickyTap("opt") }
+                    Button(stickyModifiers.cmd == .locked ? "解锁 ⌘" : "锁定 ⌘") { onStickyLock("cmd") }
+                }
+                .accessibilityLabel("Command 修饰键")
+                .accessibilityIdentifier("miniPadShortcut-Command")
+
+                Button {
+                    onToggleTrackpad(!trackpad)
+                } label: {
+                    Image(systemName: trackpad ? "keyboard" : "rectangle.split.2x1")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 30)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(trackpad ? "切换到键盘" : "切换到触控板")
+                .accessibilityIdentifier("miniPadInputMode")
+
+                Button(action: onCollapse) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("收起键盘面板")
+                .accessibilityIdentifier("miniPadCollapsePanel")
+            }
+            .padding(2)
+            .frame(height: 34)
+            .miniPadGlass(Capsule(), interactive: true)
+        }
+        .frame(height: 34)
+        .accessibilityIdentifier("miniPadOuterCompactStrip")
+    }
+
+    private func compactKey(_ title: String, id: String, label: String, width: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: width, height: 30)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("miniPadShortcut-\(id)")
+    }
+}
+
+private struct MiniPadStripCapsuleStyle: ButtonStyle {
+    let width: CGFloat
+    let height: CGFloat
+    let isActive: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let activeFill = Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.25)
+        let activeStroke = Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.50)
+        let activeText = Color(red: 0.839, green: 0.922, blue: 1.0)
+        let bgOpacity = configuration.isPressed ? 0.20 : 0.08
+
+        configuration.label
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(isActive ? activeText : .white)
+            .frame(width: width, height: height)
+            .background {
+                Capsule()
+                    .fill(isActive ? activeFill : .white.opacity(bgOpacity))
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(isActive ? activeStroke : .white.opacity(0.25), lineWidth: 0.5)
+                    }
+            }
+            .contentShape(Capsule())
+    }
+}
+
 struct MiniPadKeyboard: View {
     var onKey: (String, [String]) -> Void
     var onText: (String) -> Void
     var onSystemInput: () -> Void
     var onDictate: () -> Void
+    var onSwitchInputSource: () -> Void = {}
 
     private enum Layer { case letters, numbers, symbols }
     private enum Shift { case off, once, locked }
@@ -141,30 +772,37 @@ struct MiniPadKeyboard: View {
                         let title = layer == .letters && shift != .off ? letter.uppercased() : letter
                         let start: CGFloat = [18, 50, 114.3][row]
                         cap(title, id: letter, size: 27, width: 55, x: start + CGFloat(column) * 64.2,
-                            y: [0, 63.7, 127.7][row], sx: sx, sy: sy, scale: scale) {
+                            y: [0, 63.7, 127.7][row], sx: sx, sy: sy, scale: scale, kind: .standard) {
                             type(letter, displayed: title)
                         }
                     }
                 }
                 cap(layer == .numbers ? "#+=" : "123", icon: layer == .letters ? shiftIcon : nil,
                     id: layer == .letters ? "Shift" : "Symbols", size: 21, width: 74.3,
-                    x: 18, y: 127.7, sx: sx, sy: sy, scale: scale) { toggleShift() }
+                    x: 18, y: 127.7, sx: sx, sy: sy, scale: scale, kind: .function) { toggleShift() }
                 cap("Delete", icon: "delete.left", id: "Delete", size: 22, width: 74.3,
-                    x: 576.7, y: 127.7, sx: sx, sy: sy, scale: scale) { onKey("backspace", []) }
+                    x: 576.7, y: 127.7, sx: sx, sy: sy, scale: scale, kind: .function) { onKey("backspace", []) }
                 cap(layer == .letters ? "123" : "ABC", id: "Layout", size: 20, width: 81,
-                    x: 18, y: 191.3, sx: sx, sy: sy, scale: scale) {
+                    x: 18, y: 191.3, sx: sx, sy: sy, scale: scale, kind: .function) {
                     layer = layer == .letters ? .numbers : .letters
                     shift = .off
                     lastShift = nil
                 }
-                cap("System keyboard", icon: "globe", id: "SystemInput", size: 22, width: 51,
-                    x: 108, y: 191.3, sx: sx, sy: sy, scale: scale, action: onSystemInput)
+                MiniPadGlobeKey(
+                    size: 22 * scale,
+                    width: 51 * sx,
+                    height: 49.5 * sy,
+                    radius: 12 * scale,
+                    onTap: onSwitchInputSource,
+                    onLongPress: onSystemInput
+                )
+                .position(x: (108 + 51.0 / 2) * sx, y: (191.3 + 24.75) * sy)
                 cap("", id: "Space", size: 20, width: 333, x: 168, y: 191.3,
-                    sx: sx, sy: sy, scale: scale) { onKey(" ", []) }
+                    sx: sx, sy: sy, scale: scale, kind: .standard) { onKey(" ", []) }
                 cap("Dictate", icon: "mic", id: "Dictate", size: 22, width: 51,
-                    x: 510, y: 191.3, sx: sx, sy: sy, scale: scale, action: onDictate)
-                cap("Return", icon: "magnifyingglass", id: "Return", size: 22, width: 81, x: 570,
-                    y: 191.3, sx: sx, sy: sy, scale: scale, primary: true) { onKey("return", []) }
+                    x: 510, y: 191.3, sx: sx, sy: sy, scale: scale, kind: .function, action: onDictate)
+                cap("Return", icon: "return.left", id: "Return", size: 22, width: 81, x: 570,
+                    y: 191.3, sx: sx, sy: sy, scale: scale, kind: .primary) { onKey("return", []) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -172,12 +810,11 @@ struct MiniPadKeyboard: View {
     }
 
     private func cap(_ title: String, icon: String? = nil, id: String, size: CGFloat, width: CGFloat,
-                     x: CGFloat, y: CGFloat, sx: CGFloat, sy: CGFloat, scale: CGFloat, primary: Bool = false,
-                     action: @escaping () -> Void) -> some View {
+                     x: CGFloat, y: CGFloat, sx: CGFloat, sy: CGFloat, scale: CGFloat,
+                     kind: MiniPadKeyStyle.Kind = .standard, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(MiniPadKeyStyle(icon: icon, title: title, fontSize: size * scale, capHeight: 49.5 * sy,
-                radius: 12 * scale, background: primary ? Color(red: 0.20, green: 0.46, blue: 0.96) : .white,
-                foreground: primary ? .white : MiniPadPalette.primaryText, showsLanguage: id == "Space"))
+                radius: 12 * scale, kind: kind, showsLanguage: id == "Space"))
             .frame(width: width * sx, height: 49.5 * sy)
             .position(x: (x + width / 2) * sx, y: (y + 24.75) * sy)
             .accessibilityLabel(icon == nil && !title.isEmpty ? title : id)

@@ -235,8 +235,11 @@ struct MiniPadTrackpad: UIViewRepresentable {
         private var displayLink: CADisplayLink?
         private let outsideTouch = UITapGestureRecognizer()
         private var machine = MiniPadGestureMachine()
-        private let auxiliary = CALayer()
-        private let primary = CALayer()
+        private let auxiliary = CAGradientLayer()
+        private let primary = CAGradientLayer()
+        private let auxiliaryHint = UILabel()
+        private let primaryHint = UILabel()
+        private var activeTouchIDs: Set<Int> = []
         private var previousBounds = CGRect.zero
 
         init(actions: MiniPadTrackpad) {
@@ -249,17 +252,64 @@ struct MiniPadTrackpad: UIViewRepresentable {
             accessibilityLabel = "Split trackpad"
             accessibilityHint = "Use the right pad to move, tap, or hold and drag. Slide slowly on the left pad for precision, or flick to travel. Touch the pad to stop. Hold left and slide right to scroll. Hold right and slide left vertically to zoom."
             accessibilityTraits = [.allowsDirectInteraction]
+            let glassColors = [
+                UIColor.white.withAlphaComponent(0.11).cgColor,
+                UIColor.white.withAlphaComponent(0.055).cgColor
+            ]
             for panel in [auxiliary, primary] {
-                panel.backgroundColor = UIColor(MiniPadPalette.secondarySurface).cgColor
-                panel.borderColor = UIColor(MiniPadPalette.edge).cgColor
-                panel.borderWidth = 1
-                panel.cornerRadius = 13
+                panel.colors = glassColors
+                panel.startPoint = CGPoint(x: 0.5, y: 0)
+                panel.endPoint = CGPoint(x: 0.5, y: 1)
+                panel.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
+                panel.borderWidth = 0.5
+                panel.cornerRadius = 22
                 panel.cornerCurve = .continuous
                 layer.addSublayer(panel)
             }
+            configureHint(auxiliaryHint, title: "视图", subtitle: "两指缩放 · 拖动平移")
+            configureHint(primaryHint, title: "指针", subtitle: "移动 · 轻点 · 两指滚动 · 按住拖拽")
             outsideTouch.delegate = self
             NotificationCenter.default.addObserver(self, selector: #selector(cancelTouches),
                 name: UIApplication.willResignActiveNotification, object: nil)
+        }
+
+        private func configureHint(_ label: UILabel, title: String, subtitle: String) {
+            let text = NSMutableAttributedString(
+                string: "\(title)\n",
+                attributes: [
+                    .font: UIFont.systemFont(ofSize: 13, weight: .semibold),
+                    .foregroundColor: UIColor.white.withAlphaComponent(0.85)
+                ]
+            )
+            text.append(NSAttributedString(
+                string: subtitle,
+                attributes: [
+                    .font: UIFont.systemFont(ofSize: 11.5, weight: .regular),
+                    .foregroundColor: UIColor.white.withAlphaComponent(0.55)
+                ]
+            ))
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = .center
+            paragraph.lineSpacing = 3
+            text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
+            label.attributedText = text
+            label.numberOfLines = 0
+            label.isUserInteractionEnabled = false
+            label.isAccessibilityElement = false
+            addSubview(label)
+        }
+
+        private func updateHintVisibility(touching: Bool) {
+            let targetAlpha: CGFloat = touching ? 0.25 : 1.0
+            if UIAccessibility.isReduceMotionEnabled {
+                auxiliaryHint.alpha = targetAlpha
+                primaryHint.alpha = targetAlpha
+            } else {
+                UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                    self.auxiliaryHint.alpha = targetAlpha
+                    self.primaryHint.alpha = targetAlpha
+                }
+            }
         }
 
         @available(*, unavailable)
@@ -276,6 +326,8 @@ struct MiniPadTrackpad: UIViewRepresentable {
             auxiliary.frame = layout.auxiliary
             primary.frame = layout.primary
             CATransaction.commit()
+            auxiliaryHint.frame = layout.auxiliary.insetBy(dx: 10, dy: 10)
+            primaryHint.frame = layout.primary.insetBy(dx: 12, dy: 10)
         }
 
         override func willMove(toWindow newWindow: UIWindow?) {
@@ -299,6 +351,8 @@ struct MiniPadTrackpad: UIViewRepresentable {
         }
 
         @objc func cancelTouches() {
+            activeTouchIDs.removeAll()
+            updateHintVisibility(touching: false)
             stopMotion()
             dispatch(machine.cancelAll())
         }
@@ -326,6 +380,8 @@ struct MiniPadTrackpad: UIViewRepresentable {
         private func identifier(_ touch: UITouch) -> Int { Int(bitPattern: ObjectIdentifier(touch)) }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            activeTouchIDs.formUnion(touches.map(identifier))
+            updateHintVisibility(touching: !activeTouchIDs.isEmpty)
             let layout = MiniPadPanelLayout(bounds: bounds)
             let contacts = touches.map { touch in
                 let position = touch.location(in: self)
@@ -349,9 +405,12 @@ struct MiniPadTrackpad: UIViewRepresentable {
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             // Account for the release location when no last move event was delivered.
             touchesMoved(touches, with: event)
+            let ids = Set(touches.map(identifier))
+            activeTouchIDs.subtract(ids)
+            updateHintVisibility(touching: !activeTouchIDs.isEmpty)
             let time = event?.timestamp ?? ProcessInfo.processInfo.systemUptime
             let wasPanning = machine.isPanning
-            dispatch(machine.end(Set(touches.map(identifier)), at: time))
+            dispatch(machine.end(ids, at: time))
             guard !machine.isPanning else { return } // Only the panning finger's lift can start a coast.
             if wasPanning, actions.canPan, !UIAccessibility.isReduceMotionEnabled, motion.release(at: time) {
                 let link = CADisplayLink(target: self, selector: #selector(advancePan))
@@ -364,8 +423,11 @@ struct MiniPadTrackpad: UIViewRepresentable {
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            let ids = Set(touches.map(identifier))
+            activeTouchIDs.subtract(ids)
+            updateHintVisibility(touching: !activeTouchIDs.isEmpty)
             stopMotion()
-            dispatch(machine.end(Set(touches.map(identifier)), at: event?.timestamp ?? ProcessInfo.processInfo.systemUptime,
+            dispatch(machine.end(ids, at: event?.timestamp ?? ProcessInfo.processInfo.systemUptime,
                                  cancelled: true))
         }
 
