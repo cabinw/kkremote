@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KKRemote · Liquid Glass 高保真设计</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --sf: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --accent: #6fb4ff;
+    font-family: var(--sf);
+    background: #0b0c0f;
+    color: #e8eaee;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .page { max-width: 1480px; margin: auto; padding: 36px clamp(16px, 3vw, 48px) 80px; }
+  .crumb { font-size: 13px; color: #8b919c; }
+  h1 { margin: 6px 0 6px; font-size: clamp(30px, 3.4vw, 44px); font-weight: 650; letter-spacing: -.035em; }
+  .lede { max-width: 860px; color: #a9afba; font-size: 15px; line-height: 1.7; margin: 0 0 8px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 8px; }
+  .pills span { font-size: 12.5px; padding: 6px 11px; border-radius: 99px; background: #ffffff0d; box-shadow: inset 0 0 0 1px #ffffff14; color: #cfd4dc; }
+  section.block { margin-top: 56px; }
+  section.block > h2 { font-size: 22px; font-weight: 620; letter-spacing: -.02em; margin: 0 0 4px; }
+  section.block > p { margin: 0 0 22px; color: #9aa1ad; font-size: 14px; line-height: 1.65; max-width: 920px; }
+  .row { display: grid; gap: 28px; align-items: start; }
+  .row.outer { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .row.inner2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { .row.outer, .row.inner2 { grid-template-columns: 1fr; } }
+  figure { margin: 0; }
+  figcaption { margin-top: 12px; font-size: 13px; line-height: 1.6; color: #9aa1ad; }
+  figcaption b { color: #e8eaee; font-weight: 600; display: block; font-size: 14px; margin-bottom: 2px; }
+  .frame { position: relative; border-radius: 34px; padding: 9px; background: linear-gradient(145deg, #2a2c31, #141518); box-shadow: 0 0 0 1px #3a3d44, 0 30px 60px -30px #000; }
+  .frame.inner { border-radius: 30px; }
+  .fit { width: 100%; overflow: hidden; border-radius: 26px; }
+  .fit.inner { border-radius: 22px; }
+  .ab { position: relative; overflow: hidden; transform-origin: 0 0; font-family: var(--sf); color: #fff; }
+
+  /* ---------- Mac desktop ---------- */
+  .wall { position: absolute; inset: 0;
+    background:
+      radial-gradient(60% 55% at 18% 82%, #ff8a5c 0%, #ff8a5c00 60%),
+      radial-gradient(55% 60% at 85% 18%, #7a5cff 0%, #7a5cff00 62%),
+      radial-gradient(70% 70% at 60% 70%, #2b6cff 0%, #2b6cff00 65%),
+      linear-gradient(160deg, #1b2a6b 0%, #3b2a8f 45%, #c4577a 100%); }
+  .wall::after { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 80% at 50% 120%, #00000055, transparent 60%); }
+  .menubar { position: absolute; left: 0; right: 0; top: 0; height: 24px; display: flex; align-items: center; gap: 15px; padding: 0 12px; font-size: 12.5px; color: #fff; background: #1a1d3a55; backdrop-filter: blur(20px); z-index: 2; }
+  .menubar b { font-weight: 700; }
+  .menubar .r { margin-left: auto; display: flex; gap: 12px; align-items: center; font-size: 12px; }
+  .menubar svg { width: 15px; height: 15px; }
+  .win { position: absolute; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 .5px #ffffff30, 0 20px 50px #0008; z-index: 1; }
+  .win .tb { height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 11px; font-size: 12px; }
+  .win .tb i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .win .tb i:nth-child(1) { background: #ff5f57; } .win .tb i:nth-child(2) { background: #febc2e; } .win .tb i:nth-child(3) { background: #28c840; }
+  .win .tb span { flex: 1; text-align: center; margin-right: 44px; opacity: .7; }
+  .term { background: #15161bf2; color: #d6d9df; }
+  .term .tb { background: #1f2026; color: #c9ccd3; }
+  .tbody { padding: 12px 16px; font: 12.5px/1.6 var(--mono); }
+  .tbody .u { color: #f3f4f6; background: #ffffff0b; border-left: 2px solid #ffffff30; padding: 1px 8px; margin: 4px 0; }
+  .tbody .d { color: #d98a6a; } .tbody .m { color: #7d838e; } .tbody .add { color: #8fd19e; background: #8fd19e14; } .tbody .del { color: #ff8f86; background: #ff8f8614; } .tbody .b { color: #fff; font-weight: 700; }
+  .tbody .box { margin-top: 10px; border: 1px solid #4a4e57; border-radius: 8px; padding: 6px 10px; color: #f3f4f6; }
+  .tbody .caret { display: inline-block; width: 7px; height: 14px; background: #e8e8e8; vertical-align: -2px; animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .browser { background: #fbfbfd; color: #1d1d1f; }
+  .browser .tb { background: #ececf0; color: #555; }
+  .browser .url { flex: 1; margin: 0 40px 0 30px; height: 18px; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 1px #0000000f; font-size: 11px; display: grid; place-items: center; color: #777; }
+  .site { padding: 18px 22px; }
+  .site h3 { margin: 0 0 6px; font-size: 20px; letter-spacing: -.02em; }
+  .site p { margin: 0 0 14px; font-size: 12px; color: #6e6e73; }
+  .site .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .site .cards div { height: 74px; border-radius: 12px; background: linear-gradient(135deg, #e8ecff, #f6e9ff); }
+  .site .cards div:nth-child(2) { background: linear-gradient(135deg, #e6fff4, #e8f3ff); }
+  .site .cards div:nth-child(3) { background: linear-gradient(135deg, #fff1e6, #ffe8ef); }
+  .cursor { position: absolute; z-index: 3; width: 16px; height: 22px; }
+
+  /* ---------- Liquid glass ---------- */
+  .glass { position: relative; isolation: isolate; color: #fff;
+    background: linear-gradient(180deg, #ffffff2b, #ffffff0d 55%, #ffffff14), #20232b38;
+    backdrop-filter: blur(18px) saturate(1.35);
+    -webkit-backdrop-filter: blur(18px) saturate(1.35);
+    box-shadow: inset 0 1px 0 #ffffff80, inset 0 -1px 0 #ffffff26, inset 0 0 0 .5px #ffffff38, 0 8px 22px -6px #00000059, 0 1px 3px #00000033; }
+  .glass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+    background: radial-gradient(120% 70% at 30% 0%, #ffffff40, transparent 55%), radial-gradient(90% 60% at 80% 110%, #ffffff1a, transparent 60%); }
+  .glass.tint { background: linear-gradient(180deg, #2a2d3466, #15171c80); }
+  .glass.sheet { background: linear-gradient(180deg, #2b2e36b3, #17191fcc); backdrop-filter: blur(28px) saturate(1.6); -webkit-backdrop-filter: blur(28px) saturate(1.6);
+    box-shadow: inset 0 1px 0 #ffffff40, inset 0 0 0 .5px #ffffff24, 0 -10px 40px #0005; }
+  .cap { border-radius: 999px; display: flex; align-items: center; }
+  .btn { display: grid; place-items: center; color: #fff; font-size: 15px; font-weight: 500; line-height: 1; border-radius: 999px; }
+  .btn svg { width: 19px; height: 19px; }
+  .btn.sel { background: #ffffffd9; color: #111; box-shadow: 0 1px 4px #0003; }
+  .btn.on { background: #6fb4ff40; color: #d6ebff; box-shadow: inset 0 0 0 .5px #6fb4ff80; }
+  .sep { width: .5px; align-self: stretch; margin: 9px 2px; background: #ffffff40; }
+  .app { border-radius: 23%; display: grid; place-items: center; color: #fff; font-weight: 700; box-shadow: 0 1px 2px #0004; }
+
+  /* ---------- our keyboard ---------- */
+  .kb { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 26px 26px 0 0; }
+  .krow { display: flex; justify-content: center; }
+  .key { display: grid; place-items: center; border-radius: 9px; color: #fff; background: linear-gradient(180deg, #ffffff2b, #ffffff1c); box-shadow: inset 0 .5px 0 #ffffff59, 0 1px 1px #0000004d; font-weight: 400; line-height: 1; }
+  .key.fn { background: linear-gradient(180deg, #ffffff17, #ffffff0f); }
+  .key.pressed { background: linear-gradient(180deg, #ffffff66, #ffffff40); }
+  .key.go { background: linear-gradient(180deg, #4b9dff, #2f7bf0); box-shadow: inset 0 .5px 0 #ffffff80, 0 1px 1px #0000004d; }
+  .key svg { width: 1.05em; height: 1.05em; }
+  .key small { font-size: .62em; opacity: .55; margin-left: .25em; }
+  .homebar { position: absolute; left: 50%; bottom: 6px; width: 120px; height: 4px; border-radius: 3px; background: #ffffffb3; transform: translateX(-50%); }
+
+  /* trackpads */
+  .pad { position: absolute; border-radius: 22px; background: linear-gradient(180deg, #ffffff1c, #ffffff0e); box-shadow: inset 0 1px 0 #ffffff40, inset 0 0 0 .5px #ffffff26; display: grid; place-items: center; }
+  .pad .hint { text-align: center; font-size: 12px; color: #ffffff8c; line-height: 1.7; }
+  .pad .hint b { display: block; font-size: 13px; color: #ffffffd9; font-weight: 600; margin-bottom: 2px; }
+  .touch { position: absolute; width: 38px; height: 38px; border-radius: 50%; background: radial-gradient(circle, #ffffff66, #ffffff1a 60%, transparent 70%); box-shadow: 0 0 0 1px #ffffff40; }
+
+  /* arrow flower */
+  .flower { position: absolute; width: 150px; height: 150px; border-radius: 50%; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 8px; }
+  .flower .btn { font-size: 22px; }
+  .flower .c { grid-area: 2 / 2; }
+
+  /* popover */
+  .pop { position: absolute; border-radius: 30px; padding: 16px; }
+  .pop h4 { margin: 0; font-size: 16px; font-weight: 650; }
+  .pop .meta { font-size: 12px; color: #ffffffa6; line-height: 1.6; }
+  .pop .rowx { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 9px 0; border-top: .5px solid #ffffff26; }
+  .pop .rowx:first-of-type { border-top: 0; }
+  .pop .rowx .v { margin-left: auto; color: #ffffffa6; font-size: 12.5px; }
+  .toggle { width: 42px; height: 25px; border-radius: 99px; background: #34c759; position: relative; margin-left: auto; box-shadow: inset 0 0 0 .5px #ffffff40; }
+  .toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 21px; height: 21px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px #0003; }
+  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .actions .a { display: grid; justify-items: center; gap: 6px; font-size: 11.5px; color: #ffffffd0; }
+  .actions .a .btn { width: 50px; height: 50px; }
+  .slider { height: 6px; border-radius: 3px; background: #ffffff30; position: relative; margin: 14px 4px 6px; }
+  .slider::before { content: ""; position: absolute; inset: 0 40% 0 0; border-radius: 3px; background: #fff; }
+  .slider::after { content: ""; position: absolute; left: 60%; top: 50%; width: 24px; height: 24px; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); box-shadow: 0 2px 6px #0004; }
+
+  /* connect */
+  .ring { position: relative; width: 132px; height: 132px; border-radius: 50%; }
+  .ring::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; filter: blur(10px); opacity: .9;
+    background: conic-gradient(from 0deg, #7a5cff, #2b9bff, #6ff0d0, #ffb36b, #ff6b9a, #7a5cff); animation: spin 3.2s linear infinite; }
+  .ring::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffffff40, #ffffff0a 60%), #1a1c2299; backdrop-filter: blur(14px); box-shadow: inset 0 1px 0 #ffffff70, inset 0 0 0 .5px #ffffff40; }
+  .ring .mac { position: absolute; inset: 0; display: grid; place-items: center; z-index: 1; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .shimmer { background: linear-gradient(90deg, #ffffff66 0%, #fff 40%, #ffffff66 80%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sh 2.2s linear infinite; }
+  @keyframes sh { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+  .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #ffffff40; border-top-color: #fff; animation: spin .8s linear infinite; }
+
+  /* notes */
+  .notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 18px; }
+  @media (max-width: 1100px) { .notes { grid-template-columns: 1fr; } }
+  .note { padding: 18px 20px; border-radius: 18px; background: #ffffff08; box-shadow: inset 0 0 0 1px #ffffff12; font-size: 13.5px; line-height: 1.7; color: #b9bfca; }
+  .note h3 { margin: 0 0 8px; font-size: 15px; color: #f0f2f5; font-weight: 620; }
+  .note ul { margin: 0; padding-left: 18px; } .note li { margin-bottom: 4px; }
+  .note kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius: 5px; background: #ffffff14; color: #fff; }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 6px; margin-right: 4px; }
+  .tag.keep { background: #34c75926; color: #7ee39a; } .tag.drop { background: #ff6b6b26; color: #ff9b9b; } .tag.new { background: #6fb4ff26; color: #a9d3ff; }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="crumb">KKRemote / Mini Pad / Liquid Glass</div>
+  <h1>全面拥抱液态玻璃，保留我们的特色</h1>
+  <p class="lede">参考 Yosei 的悬浮玻璃工具栏和外屏全屏画面，改成 KKRemote 的做法：默认用自有虚拟键盘（只发按键、不带输入法），键盘和工具栏一起排版、尽量不占空间；保留双触控板；加入 vibe coding 快捷键；方向键收成一个；切回 App 立即恢复画面；不锁屏、不弹解锁。</p>
+  <div class="pills"><span>外屏 · 折叠</span><span>内屏 · 展开（横屏）</span><span>自有虚拟键盘</span><span>双触控板</span><span>vibe coding 键</span><span>秒级恢复</span><span>新连接动效</span></div>
+
+  <section class="block">
+    <h2>外屏 · 折叠</h2>
+    <p>Mac 生成一块与外屏同形状的屏幕，铺满显示，不再出现 Yosei 的锁屏页。工具栏沿右侧竖排，分三组玻璃胶囊：输入方式、Dock、⌘ 与更多。手机本身有 Face ID，连接不再额外上锁。</p>
+    <div class="row outer">
+      <figure><div class="frame"><div class="fit" data-w="420" data-h="612"><div class="ab" id="o1"></div></div></div>
+        <figcaption><b>全屏桌面</b>右侧竖排工具栏：听写 / 触控板 / 键盘 · Dock · ⌘ / 更多。无锁屏。</figcaption></figure>
+      <figure><div class="frame"><div class="fit" data-w="420" data-h="612"><div class="ab" id="o2"></div></div></div>
+        <figcaption><b>键盘展开</b>竖排工具栏收起，vibe 键并入键盘顶行；Mac 画面按键盘上沿重排，正在输入的行始终可见。</figcaption></figure>
+      <figure><div class="frame"><div class="fit" data-w="420" data-h="612"><div class="ab" id="o3"></div></div></div>
+        <figcaption><b>切回 App · 秒级恢复</b>先显示离开前的最后一帧，后台续上会话；顶部小胶囊提示，期间的按键排队，恢复后补发。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>内屏 · 展开</h2>
+    <p>工具栏是一排悬浮玻璃胶囊，压在 Mac 画面下沿；下面是我们自己的玻璃键盘。没有输入法候选栏和 emoji 行，整体高度约为屏幕的 31%（Yosei 约 40%）。键盘和触控板占用同一块区域，切换时画面和指针不动。</p>
+    <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i1"></div></div></div>
+      <figcaption><b>键盘模式</b>从左到右：<kbd style="font-family:var(--mono)">esc</kbd> · Dock · vibe 键（模式 ⇧⇥、中断 ⌃C、/ 命令、@ 文件、⇧↵ 换行）· 粘滞修饰键 ⌃⌥⌘ · 键盘 / 触控板切换 · 会话。方向键只留一个 →，在空格右侧。</figcaption></figure>
+    <div class="row inner2" style="margin-top:34px">
+      <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i2"></div></div></div>
+        <figcaption><b>双触控板</b>左边小块管视图：两指捏合缩放、拖动平移；右边大块管指针：移动、轻点、两指滚动、按住拖拽。比例沿用现有黄金分割。</figcaption></figure>
+      <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i3"></div></div></div>
+        <figcaption><b>方向键长按</b>轻点发 →；按住弹出四向玻璃花瓣，手指滑到哪个方向就连发哪个，松手结束。默认键可在设置里改。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>会话与连接</h2>
+    <p>会话面板借鉴 Yosei 的信息组织，去掉「断开会锁定 Mac」。连接动效不用步骤清单和计时，只保留一个会流动的玻璃环和一句状态。</p>
+    <div class="row inner2">
+      <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i4"></div></div></div>
+        <figcaption><b>会话面板</b>连接质量、线路、加密、快速恢复开关、麦克风 / 设置 / 断开、显示尺寸、菜单栏与 Dock。</figcaption></figure>
+      <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i5"></div></div></div>
+        <figcaption><b>首次连接</b>桌面颜色预览模糊铺底，中间是流动的玻璃环和 Mac 名称；第一帧到达后玻璃环收缩成工具栏位置淡出。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>和 Yosei 的取舍</h2>
+    <div class="notes">
+      <div class="note"><h3>学过来</h3><ul>
+        <li><span class="tag keep">保留</span>悬浮玻璃胶囊工具栏，按功能分组</li>
+        <li><span class="tag keep">保留</span>外屏铺满显示，竖排工具栏</li>
+        <li><span class="tag keep">保留</span>会话面板的信息层级</li>
+        <li><span class="tag keep">保留</span><kbd>esc</kbd> 单独放最左</li></ul></div>
+      <div class="note"><h3>不要的</h3><ul>
+        <li><span class="tag drop">去掉</span>手机系统键盘、输入法候选栏和 emoji 行</li>
+        <li><span class="tag drop">去掉</span>四个方向键平铺</li>
+        <li><span class="tag drop">去掉</span>连接时锁屏、断开锁定 Mac</li>
+        <li><span class="tag drop">去掉</span>带步骤和秒数的连接清单</li>
+        <li><span class="tag drop">去掉</span>切出 App 后重新握手</li></ul></div>
+      <div class="note"><h3>我们的特色</h3><ul>
+        <li><span class="tag new">新增</span>自有虚拟键盘，只传按键，高度随工具栏排版</li>
+        <li><span class="tag new">新增</span>vibe coding 键：⇧⇥ ⌃C / @ ⇧↵</li>
+        <li><span class="tag new">新增</span>一个 → 键，长按四向</li>
+        <li><span class="tag new">新增</span>双触控板（视图 + 指针）</li>
+        <li><span class="tag new">新增</span>后台保活 + 最后一帧秒开</li></ul></div>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ---------- icons ---------- */
+const I = {
+  kb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M6 13h.01M18 13h.01M9 14.5h6"/></svg>',
+  pad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.5 4.5v15" stroke-dasharray="1.5 2"/></svg>',
+  wave: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"/></svg>',
+  dock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3.5" width="18" height="17" rx="3"/><path d="M3 15.5h18"/><path d="M7 18h.01M10.5 18h.01M14 18h.01M17 18h.01" stroke-linecap="round" stroke-width="2"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" fill="currentColor"><g opacity=".95">' + [4, 10, 16].map(y => [4, 10, 16].map(x => `<rect x="${x}" y="${y}" width="4" height="4" rx="1.2"/>`).join('')).join('') + '</g></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>',
+  cmd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9H17.5A2.5 2.5 0 1 0 15 6.5V17.5A2.5 2.5 0 1 0 17.5 15H6.5A2.5 2.5 0 1 0 9 17.5Z"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="11" rx="2"/><path d="M8 19l4 2.5 4-2.5"/></svg>',
+  shift: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 4l8 8h-4.5v7h-7v-7H4z"/></svg>',
+  del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8.5 5H20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H8.5L3 12z"/><path d="M11 9.5l5 5M16 9.5l-5 5"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>',
+  unplug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M4 4l16 16"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0"/><circle cx="12" cy="19.2" r="1" fill="currentColor"/></svg>',
+  laptop: '<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"><rect x="9" y="11" width="30" height="20" rx="2.5"/><path d="M4 36h40l-3 3H7z"/></svg>',
+  arrowR: '→'
+};
+const cursorSvg = '<svg class="cursor" viewBox="0 0 16 22"><path d="M1 1v17l4.2-4 3 6.5 2.6-1.2-3-6.3H14z" fill="#000" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+
+/* ---------- pieces ---------- */
+function apps(size, n = 8) {
+  const list = [
+    ['linear-gradient(100deg,#3b8df6 50%,#9fd0ff 50%)', '☺'], ['radial-gradient(#fff 28%,#2f8cf3 30%)', '<span style="color:#e33">✦</span>'],
+    ['#101114', '<span style="font-family:var(--mono);font-size:.8em">&gt;_</span>'], ['linear-gradient(135deg,#2a6df4,#13a1f0)', '<span style="font-size:.8em">⟨/⟩</span>'],
+    ['#0d0d0d', '<span style="font-size:.9em">◎</span>'], ['linear-gradient(#ffd33f 30%,#fff9e6 30%)', ''], ['linear-gradient(135deg,#3ddc6a,#18b54a)', '<span style="font-size:.85em">💬</span>'],
+    ['linear-gradient(135deg,#9a9ea6,#5d626b)', '<span style="font-size:.85em">⚙︎</span>']
+  ];
+  return list.slice(0, n).map(([bg, g]) => `<span class="app" style="width:${size}px;height:${size}px;background:${bg};font-size:${size * .55}px">${g}</span>`).join('');
+}
+function menubar(app = 'Terminal', narrow = false) {
+  const menus = narrow ? ['File', 'Edit', 'View'] : ['Shell', 'Edit', 'View', 'Window', 'Help'];
+  return `<div class="menubar"><svg viewBox="0 0 17 20" style="width:13px;height:15px" fill="#fff"><path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1zM11.6 3c.7-.9 1.2-2 1.1-3.2-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.1 1.1.1 2.3-.6 3-1.5z"/></svg><b>${app}</b>${menus.map(m => `<span>${m}</span>`).join('')}<span class="r">${I.wifi}<span>12月11日 周四 19:20</span></span></div>`;
+}
+function terminal(x, y, w, h, { lines = 'full', caret = true } = {}) {
+  const L = [
+    `<div><span class="d">✻</span> <span class="b">Claude Code</span> <span class="m">~/Codex/KKRemote</span></div>`,
+    `<div class="u">&gt; 把 Mini Pad 的工具栏改成液态玻璃，键盘高度跟着工具栏走</div>`,
+    `<div><span class="d">⏺</span> <span class="b">Read</span>(MiniPadWorkspace.swift)</div><div class="m">  ⎿ Read 467 lines</div>`,
+    `<div><span class="d">⏺</span> <span class="b">Update</span>(MiniPadKeyboard.swift)</div>`,
+    `<div class="del">-  .background(MiniPadPalette.surface)</div><div class="add">+  .glassEffect(.regular, in: .rect(cornerRadius: 26))</div>`,
+    `<div class="m">  ⎿ Updated with 18 additions and 6 removals</div>`,
+    `<div><span class="d">⏺</span> 工具栏胶囊已按功能分组，方向键收成一个，长按出四向。</div>`
+  ];
+  const body = (lines === 'short' ? L.slice(0, 4) : L).join('') + `<div class="box">&gt; ${caret ? '<span class="caret"></span>' : ''}</div><div class="m" style="font-size:11px;margin-top:4px">⏵⏵ accept edits on · shift+tab to cycle</div>`;
+  return `<div class="win term" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="tb"><i></i><i></i><i></i><span>claude — KKRemote</span></div><div class="tbody">${body}</div></div>`;
+}
+function browser(x, y, w, h) {
+  return `<div class="win browser" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="tb"><i></i><i></i><i></i><span class="url">localhost:5173</span></div>
+    <div class="site"><h3>Mini Pad</h3><p>Liquid Glass toolbar preview</p><div class="cards"><div></div><div></div><div></div></div></div></div>`;
+}
+function key(label, w, h, cls = '', fs) {
+  return `<span class="key ${cls}" style="width:${w}px;height:${h}px;font-size:${fs || h * .48}px">${label}</span>`;
+}
+
+/* inner keyboard: iPad-style rows so delete and return sit on the letter rows */
+function innerKeyboard(W, top, opts = {}) {
+  const pad = 22, gap = 7, h = 40, u = (W - pad * 2 - gap * 10) / 11.5;
+  const row = (keys, mt = 0) => `<div class="krow" style="gap:${gap}px;margin-top:${mt}px">${keys}</div>`;
+  const L = s => [...s].map(c => key(c, u, h)).join('');
+  const r1 = L('qwertyuiop') + key(I.del, u * 1.5 + gap * 0, h, 'fn');
+  const r2 = `<span style="width:${u * .5 - gap}px"></span>` + L('asdfghjkl') + key('return', u * 2 + gap, h, 'go', 15);
+  const r3 = key(I.shift, u * 1.25, h, 'fn') + L('zxcvbnm') + L(',.') + key(I.shift, u * 1.25 + gap * 0, h, 'fn');
+  const arrow = opts.arrowPressed ? 'style="outline:2px solid #fff6"' : '';
+  const r4 = key('123', u * 1.75, h, 'fn', 15) + key('', u * 6.75 + gap * 7, h) + key('→', u * 1.25, h, 'fn' + (opts.arrowPressed ? ' pressed' : ''), 20) + key(I.down, u * 1.75 + gap * 0, h, 'fn', 22);
+  return `<div class="kb glass sheet" style="height:${669 - top}px;padding-top:12px">${row(r1)}${row(r2, gap)}${row(r3, gap)}${row(r4, gap)}<div class="homebar"></div></div>`;
+}
+
+/* floating toolbar row for the inner screen */
+function innerToolbar(y, mode = 'kb') {
+  const B = (c, w, extra = '') => `<span class="btn ${extra}" style="width:${w}px;height:40px">${c}</span>`;
+  const g = (inner, w) => `<div class="glass cap" style="height:44px;padding:2px;${w ? 'width:' + w + 'px;' : ''}">${inner}</div>`;
+  return `<div style="position:absolute;left:22px;right:22px;top:${y}px;display:flex;align-items:center;gap:10px;z-index:4">
+    ${g(B('esc', 56))}
+    ${g(`<span class="btn" style="width:38px;height:40px">${I.grid}</span><span style="display:flex;gap:7px;padding:0 8px 0 2px">${apps(28, 6)}</span>`)}
+    ${g(B('⇧⇥', 46) + B('⌃C', 46) + '<span class="sep"></span>' + B('/', 40) + B('@', 40) + B('⇧↵', 46))}
+    <span style="flex:1"></span>
+    ${g(B('⌃', 40) + B('⌥', 40) + B('⌘', 40, 'on'))}
+    ${g(B(I.kb, 46, mode === 'kb' ? 'sel' : '') + B(I.pad, 46, mode === 'pad' ? 'sel' : ''))}
+    ${g(B(I.more, 40))}
+  </div>`;
+}
+
+function innerDesktop() {
+  return `<div class="wall"></div>${menubar('Terminal')}
+    ${terminal(34, 40, 520, 352)}
+    ${browser(574, 58, 344, 300)}`;
+}
+
+/* ---------- artboards ---------- */
+const AB = {};
+AB.o1 = () => `<div class="wall"></div>${menubar('Terminal', true)}
+  ${terminal(10, 34, 344, 520)}
+  <div style="position:absolute;left:230px;top:470px">${cursorSvg}</div>
+  <div style="position:absolute;right:10px;top:178px;display:flex;flex-direction:column;gap:12px;z-index:4">
+    <div class="glass cap" style="flex-direction:column;width:50px;padding:4px 0">
+      <span class="btn" style="width:46px;height:46px">${I.wave}</span><span class="btn" style="width:46px;height:46px">${I.pad}</span><span class="btn sel" style="width:42px;height:42px;margin:2px 0">${I.kb}</span></div>
+    <div class="glass cap" style="width:50px;height:50px;justify-content:center"><span class="btn" style="width:46px;height:46px">${I.dock}</span></div>
+    <div class="glass cap" style="flex-direction:column;width:50px;padding:4px 0">
+      <span class="btn" style="width:46px;height:46px">${I.cmd}</span><span class="btn" style="width:46px;height:46px">${I.more}</span></div>
+  </div>`;
+
+AB.o2 = () => {
+  const W = 420, pad = 8, gap = 5, h = 40, u = (W - pad * 2 - gap * 9) / 10;
+  const L = s => [...s].map(c => key(c, u, h, '', 21)).join('');
+  const vb = (c, w, cls = '') => `<span class="btn ${cls}" style="width:${w}px;height:36px;font-size:14px">${c}</span>`;
+  const vibe = `<div style="display:flex;align-items:center;gap:6px;padding:0 8px">
+      <div class="glass cap" style="padding:2px">${vb('esc', 44)}</div>
+      <div class="glass cap" style="padding:2px">${vb('⇧⇥', 38)}${vb('⌃C', 38)}${vb('/', 30)}${vb('@', 30)}${vb('⇧↵', 38)}</div>
+      <span style="flex:1"></span>
+      <div class="glass cap" style="padding:2px">${vb(I.cmd, 36)}${vb(I.pad, 36)}</div></div>`;
+  const rows = `<div class="krow" style="gap:${gap}px;margin-top:10px">${L('qwertyuiop')}</div>
+    <div class="krow" style="gap:${gap}px;margin-top:9px">${L('asdfghjkl')}</div>
+    <div class="krow" style="gap:${gap}px;margin-top:9px">${key(I.shift, u * 1.35, h, 'fn', 20)}<span style="width:${u * .15 - gap / 2}px"></span>${L('zxcvbnm')}<span style="width:${u * .15 - gap / 2}px"></span>${key(I.del, u * 1.35, h, 'fn', 20)}</div>
+    <div class="krow" style="gap:${gap}px;margin-top:9px">${key('123', u * 1.35, h, 'fn', 14)}${key('', u * 5.2 + gap * 4, h)}${key('→', u * 1.1, h, 'fn', 19)}${key('return', u * 2.35 + gap * 2, h, 'go', 14)}</div>`;
+  return `<div class="wall"></div>${menubar('Terminal', true)}
+    ${terminal(10, 34, 344, 300, { lines: 'short' })}
+    <div class="kb glass sheet" style="height:262px;padding-top:12px">${vibe}${rows}<div class="homebar"></div></div>`;
+};
+
+AB.o3 = () => `<div style="position:absolute;inset:0;filter:saturate(.75) brightness(.82)">${AB.o1().replace(/<div style="position:absolute;right:10px[\s\S]*$/, '')}</div>
+  <div class="glass cap" style="position:absolute;left:50%;top:40px;transform:translateX(-50%);height:38px;padding:0 14px 0 12px;gap:9px;font-size:13px;z-index:5;white-space:nowrap">
+    <span class="spinner"></span><span>正在恢复 · KB MBP16</span><span style="opacity:.6">0.3 s</span></div>
+  <div style="position:absolute;right:10px;top:178px;display:flex;flex-direction:column;gap:12px;z-index:4;opacity:.55">
+    <div class="glass cap" style="flex-direction:column;width:50px;padding:4px 0"><span class="btn" style="width:46px;height:46px">${I.wave}</span><span class="btn" style="width:46px;height:46px">${I.pad}</span><span class="btn sel" style="width:42px;height:42px;margin:2px 0">${I.kb}</span></div>
+    <div class="glass cap" style="width:50px;height:50px;justify-content:center"><span class="btn" style="width:46px;height:46px">${I.dock}</span></div>
+    <div class="glass cap" style="flex-direction:column;width:50px;padding:4px 0"><span class="btn" style="width:46px;height:46px">${I.cmd}</span><span class="btn" style="width:46px;height:46px">${I.more}</span></div></div>
+  <div class="glass cap" style="position:absolute;left:50%;bottom:26px;transform:translateX(-50%);height:34px;padding:0 14px;font-size:12px;z-index:5;white-space:nowrap;color:#ffffffd0">已排队 3 个按键 · 恢复后发送</div>`;
+
+const KB_TOP = 464;               // keyboard sheet top on the inner screen
+const KU = (951 - 44 - 70) / 11.5;  // inner key unit
+const ARROW = { x: 22 + 1.75 * KU + 7 + 6.75 * KU + 49 + 7 + .625 * KU, y: KB_TOP + 12 + 3 * 47 + 20 };
+AB.i1 = () => `${innerDesktop()}<div style="position:absolute;left:700px;top:300px">${cursorSvg}</div>${innerToolbar(KB_TOP - 54, 'kb')}${innerKeyboard(951, KB_TOP)}`;
+
+AB.i2 = () => {
+  const top = KB_TOP, W = 951, gap = 10, x0 = 22, usable = W - x0 * 2 - gap, left = usable / 2.618;
+  return `${innerDesktop()}<div style="position:absolute;left:760px;top:250px">${cursorSvg}</div>${innerToolbar(top - 54, 'pad')}
+    <div class="kb glass sheet" style="height:${669 - top}px">
+      <div class="pad" style="left:${x0}px;top:14px;width:${left}px;height:${669 - top - 36}px"><div class="hint"><b>视图</b>两指捏合缩放<br>单指拖动平移</div>
+        <span class="touch" style="left:${left * .32}px;top:62px"></span><span class="touch" style="left:${left * .58}px;top:96px"></span></div>
+      <div class="pad" style="left:${x0 + left + gap}px;top:14px;width:${usable - left}px;height:${669 - top - 36}px"><div class="hint"><b>指针</b>移动 · 轻点点击 · 两指滚动 · 按住拖拽</div>
+        <span class="touch" style="left:${(usable - left) * .62}px;top:52px"></span></div>
+      <div class="homebar"></div></div>`;
+};
+
+AB.i3 = () => `${innerDesktop()}${innerToolbar(KB_TOP - 54, 'kb')}${innerKeyboard(951, KB_TOP, { arrowPressed: true })}
+  <div style="position:absolute;inset:0;background:#0000;pointer-events:none"></div>
+  <div class="flower glass" style="left:${ARROW.x - 75}px;top:${ARROW.y - 170}px;z-index:6">
+    <span class="btn" style="grid-area:1/2">↑</span><span class="btn" style="grid-area:2/1">←</span><span class="btn sel" style="grid-area:2/3;width:44px;height:44px;place-self:center">→</span><span class="btn" style="grid-area:3/2">↓</span>
+    <span class="c" style="place-self:center;width:8px;height:8px;border-radius:50%;background:#fff9"></span></div>`;
+
+AB.i4 = () => `${AB.i1()}<div style="position:absolute;inset:0;background:#0003;z-index:5"></div>
+  <div class="pop glass tint" style="right:22px;top:58px;width:330px;z-index:6">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><h4>会话</h4><span class="glass cap" style="height:34px;padding:0 16px;font-size:14px;font-weight:600">完成</span></div>
+    <div class="rowx"><div><div style="font-weight:600">KB MBP16</div><div class="meta"><span style="color:#7ee39a">●</span> 连接很好 · 局域网直连 · 8 ms</div></div><span class="v">›</span></div>
+    <div class="rowx"><span>${I.lock.replace('<svg', '<svg width="14" height="14"')}</span><span>端到端加密</span><span class="v">显示完整桌面</span></div>
+    <div class="rowx"><span>快速恢复</span><span class="meta" style="margin-left:6px">切出 App 后保持会话 10 分钟</span><span class="toggle"></span></div>
+    <div class="actions">
+      <div class="a"><span class="btn glass" style="width:50px;height:50px">${I.mic}</span>麦克风</div>
+      <div class="a"><span class="btn glass" style="width:50px;height:50px">${I.gear}</span>设置</div>
+      <div class="a"><span class="btn glass" style="width:50px;height:50px">${I.unplug}</span>断开</div></div>
+    <div class="meta" style="text-align:center;margin-top:8px">断开只结束串流，不会锁定 Mac</div>
+    <div class="rowx" style="margin-top:8px;border-top:.5px solid #ffffff26"><span>显示尺寸</span><span class="v">1100 × 774</span></div>
+    <div style="display:flex;align-items:center;gap:8px;font-size:12px;opacity:.8"><span>A</span><div class="slider" style="flex:1"></div><span style="font-size:16px">A</span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
+      <span class="glass cap" style="height:40px;justify-content:center;font-size:13px">菜单栏</span><span class="glass cap" style="height:40px;justify-content:center;font-size:13px;background:#ffffffd9;color:#111">Dock</span></div>
+  </div>`;
+
+AB.i5 = () => `<div style="position:absolute;inset:-40px;filter:blur(28px) saturate(1.3);opacity:.9"><div class="wall"></div>${terminal(80, 80, 520, 352)}${browser(620, 98, 344, 300)}</div>
+  <div style="position:absolute;inset:0;background:radial-gradient(70% 60% at 50% 45%, #0000, #0006)"></div>
+  <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-55%);display:grid;justify-items:center;gap:18px">
+    <div class="ring"><div class="mac">${I.laptop.replace('<svg', '<svg width="56" height="56"')}</div></div>
+    <div style="text-align:center"><div style="font-size:22px;font-weight:650;letter-spacing:-.02em">KB MBP16</div>
+      <div class="shimmer" style="font-size:14px;margin-top:6px">正在连接 · 局域网直连</div></div>
+    <span class="glass cap" style="height:38px;padding:0 20px;font-size:14px;color:#ffffffd9;margin-top:6px">取消</span>
+  </div>`;
+
+/* ---------- mount & fit ---------- */
+document.querySelectorAll('.fit').forEach(fit => {
+  const ab = fit.querySelector('.ab');
+  const w = +fit.dataset.w, h = +fit.dataset.h;
+  ab.style.width = w + 'px'; ab.style.height = h + 'px';
+  ab.innerHTML = AB[ab.id]();
+  const resize = () => { const s = fit.clientWidth / w; ab.style.transform = `scale(${s})`; fit.style.height = h * s + 'px'; };
+  new ResizeObserver(resize).observe(fit); resize();
+});
+</script>
+</body>
+</html>
