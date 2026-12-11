@@ -179,25 +179,36 @@
     <h2>内屏 · 横屏</h2>
     <p>工具栏是一排悬浮玻璃胶囊，压在 Mac 画面下沿；下面是我们自己的玻璃键盘。没有输入法候选栏和 emoji 行，整体高度约为屏幕的 31%（Yosei 约 40%）。键盘和触控板占用同一块区域，切换时画面和指针不动。</p>
     <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i1"></div></div></div>
-      <figcaption><b>键盘模式</b>从左到右：<kbd style="font-family:var(--mono)">esc</kbd> · Dock · vibe 键（模式 ⇧⇥、中断 ⌃C、/ 命令、@ 文件、⇧↵ 换行）· 粘滞修饰键 ⌃⌥⌘ · 键盘 / 触控板切换 · 会话。方向键只留一个 →，在空格右侧。</figcaption></figure>
+      <figcaption><b>键盘模式</b>键位与 iOS 原生键盘一致，可盲打。工具栏从左到右：esc · Dock · vibe 键（⇧⇥ 模式、⌃C 中断、/ 命令、@ 文件、⇧↵ 换行）和单个 → · ⌃⌥⌘ · 键盘 / 触控板 · 会话。</figcaption></figure>
     <div class="row inner2" style="margin-top:34px">
       <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i2"></div></div></div>
         <figcaption><b>双触控板</b>左边小块管视图：两指捏合缩放、拖动平移；右边大块管指针：移动、轻点、两指滚动、按住拖拽。比例沿用现有黄金分割。</figcaption></figure>
       <figure><div class="frame inner"><div class="fit inner" data-w="951" data-h="669"><div class="ab" id="i3"></div></div></div>
-        <figcaption><b>方向键长按</b>轻点发 →；按住弹出四向玻璃花瓣，手指滑到哪个方向就连发哪个，松手结束。默认键可在设置里改。</figcaption></figure>
+        <figcaption><b>方向键长按</b>工具栏里的 → 轻点发 →；按住弹出四向玻璃花瓣，滑到哪个方向就连发哪个，松手结束。默认方向可在设置里改。</figcaption></figure>
     </div>
   </section>
 
   <section class="block">
-    <h2>内屏 · 竖屏</h2>
-    <p>竖屏宽度只有 669 pt，工具栏收成一行：Dock 折叠成一个按钮（点开是 Dock 面板），其余分组不变。键盘沿用 iPad 排列，删除键在第一行、回车在第二行，四行键高 44 pt，加上工具栏约占屏幕 30%。Mac 画面按竖屏可见区域生成，上半是终端，下半是预览。</p>
+    <h2>内屏 · 竖屏：键盘像放在桌面上</h2>
+    <p>整屏铺 Mac 的壁纸。键盘和触控板是一块悬浮的玻璃板，四周留出缝隙，透过玻璃也能看到壁纸。上方的窗口由 Mac 自动调整到可见区域的大小，和键盘对齐同样的边距。竖屏下默认隐藏 Mac 的 Dock。键位和 iOS 原生键盘完全一致（同样的位置、大小和间距），可以直接盲打；原生键盘上方的空白放 vibe 键细行，下方的空白放 Dock 图标，整块玻璃板和原生键盘一样高。</p>
     <div class="row outer">
       <figure><div class="frame inner"><div class="fit inner" data-w="669" data-h="951"><div class="ab" id="p1"></div></div></div>
-        <figcaption><b>键盘模式</b>esc · Dock · vibe 键 · ⌃⌥⌘ · 键盘 / 触控板 · 会话，全部在一行。</figcaption></figure>
+        <figcaption><b>键盘</b>键位与原生键盘逐像素对齐。顶部细行：esc ⇧⇥ ⌃C / @ ⇧↵ →，右侧 ⌘ 和键盘 / 触控板切换；底部空白是 Dock。</figcaption></figure>
       <figure><div class="frame inner"><div class="fit inner" data-w="669" data-h="951"><div class="ab" id="p2"></div></div></div>
-        <figcaption><b>双触控板</b>同一块区域换成视图 + 指针两块玻璃板，画面和指针位置不动。</figcaption></figure>
+        <figcaption><b>触控板</b>键盘四行的区域换成视图 + 指针两块触控区，顶部细行和底部 Dock 不变，窗口尺寸不变。</figcaption></figure>
       <figure><div class="frame inner"><div class="fit inner" data-w="669" data-h="951"><div class="ab" id="p3"></div></div></div>
-        <figcaption><b>Dock 展开 + 方向键长按</b>点 Dock 按钮从工具栏长出一条玻璃 Dock；按住 → 出四向花瓣。</figcaption></figure>
+        <figcaption><b>收起</b>窗口放大到整屏，只剩底部一颗小玻璃胶囊：键盘、触控板、更多（窗口、菜单、会话）。</figcaption></figure>
+    </div>
+    <div class="notes" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="note"><h3>怎么做到「融合」</h3><ul>
+        <li>连接时 Host 发一张当前壁纸给客户端，客户端整屏铺底；窗口仍然用现有的物理窗口采集，不需要重新开虚拟显示器。</li>
+        <li>键盘弹出或收起时，客户端把可见区域换算成 Mac 坐标，Host 用辅助功能把前台窗口调整到这个尺寸，画面不缩小、不留黑边。</li>
+        <li>窗口、玻璃板和屏幕边缘用同一个 10 pt 边距，看起来像同一张桌面上的两样东西。</li></ul></div>
+      <div class="note"><h3>和 Sill 的区别</h3><ul>
+        <li><span class="tag drop">去掉</span>Apps / 窗口缩略图 / Menus / 缩放 / Desktop / Settings 一整排大按钮</li>
+        <li><span class="tag drop">去掉</span>单独一排修饰键和四个方向键</li>
+        <li><span class="tag keep">保留</span>竖屏下键盘、触控板和画面上下分区的布局</li>
+        <li><span class="tag new">新增</span>壁纸铺底 + 悬浮玻璃板 + 窗口自动适配 + Dock 默认隐藏</li></ul></div>
     </div>
   </section>
 
@@ -227,7 +238,7 @@
         <li><span class="tag drop">去掉</span>带步骤和秒数的连接清单</li>
         <li><span class="tag drop">去掉</span>切出 App 后重新握手</li></ul></div>
       <div class="note"><h3>我们的特色</h3><ul>
-        <li><span class="tag new">新增</span>自有虚拟键盘，只传按键，高度随工具栏排版</li>
+        <li><span class="tag new">新增</span>自有虚拟键盘：键位与原生一致可盲打，只传按键，不带输入法</li>
         <li><span class="tag new">新增</span>vibe coding 键：⇧⇥ ⌃C / @ ⇧↵</li>
         <li><span class="tag new">新增</span>一个 → 键，长按四向</li>
         <li><span class="tag new">新增</span>双触控板（视图 + 指针）</li>
@@ -255,7 +266,9 @@ const I = {
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0"/><circle cx="12" cy="19.2" r="1" fill="currentColor"/></svg>',
   laptop: '<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"><rect x="9" y="11" width="30" height="20" rx="2.5"/><path d="M4 36h40l-3 3H7z"/></svg>',
-  arrowR: '→'
+  arrowR: '→',
+  globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>',
+  ret: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 6v5a3 3 0 0 1-3 3H5M9 10l-4 4 4 4"/></svg>'
 };
 const cursorSvg = '<svg class="cursor" viewBox="0 0 16 22"><path d="M1 1v17l4.2-4 3 6.5 2.6-1.2-3-6.3H14z" fill="#000" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg>';
 
@@ -294,27 +307,37 @@ function key(label, w, h, cls = '', fs) {
   return `<span class="key ${cls}" style="width:${w}px;height:${h}px;font-size:${fs || h * .48}px">${label}</span>`;
 }
 
+/* Native iOS key positions, measured from a 720 px wide system keyboard screenshot:
+   row1 q..p at 20.5 + 69n (58 wide); row2 a..l at 55 + 69n; row3 shift 20/79, z..m 124 + 69n, delete 621/79;
+   row4 123 20/86, globe 117/54, space 181/358, mic 550/54, return 614/86. Scaled to the screen width. */
+function nativeKeys(W, kh, vg, opts = {}) {
+  const s = W / 720, X = v => v * s, r = kh * .226;
+  const k = (label, x, w, row, cls = '', f = kh * .5) =>
+    `<span class="key ${cls}" style="position:absolute;left:${X(x)}px;top:${row * (kh + vg)}px;width:${X(w)}px;height:${kh}px;border-radius:${r}px;font-size:${f}px">${label}</span>`;
+  let h = '';
+  [...'qwertyuiop'].forEach((c, i) => h += k(c, 20.5 + i * 69, 58, 0));
+  [...'asdfghjkl'].forEach((c, i) => h += k(c, 55 + i * 69, 58, 1));
+  h += k(I.shift, 20, 79, 2, 'fn', kh * .44);
+  [...'zxcvbnm'].forEach((c, i) => h += k(c, 124 + i * 69, 58, 2));
+  h += k(I.del, 621, 79, 2, 'fn', kh * .44);
+  h += k('123', 20, 86, 3, 'fn', kh * .34) + k(I.globe, 117, 54, 3, 'fn', kh * .44) + k('', 181, 358, 3)
+     + k(I.mic, 550, 54, 3, 'fn', kh * .44) + k(I.ret, 614, 86, 3, 'go', kh * .46);
+  return `<div style="position:relative;width:${W}px;height:${4 * kh + 3 * vg}px">${h}</div>`;
+}
+
 /* inner keyboard: iPad-style rows so delete and return sit on the letter rows */
 function innerKeyboard(W, top, opts = {}) {
-  const pad = 22, gap = 7, h = 40, u = (W - pad * 2 - gap * 10) / 11.5;
-  const row = (keys, mt = 0) => `<div class="krow" style="gap:${gap}px;margin-top:${mt}px">${keys}</div>`;
-  const L = s => [...s].map(c => key(c, u, h)).join('');
-  const r1 = L('qwertyuiop') + key(I.del, u * 1.5 + gap * 0, h, 'fn');
-  const r2 = `<span style="width:${u * .5 - gap}px"></span>` + L('asdfghjkl') + key('return', u * 2 + gap, h, 'go', 15);
-  const r3 = key(I.shift, u * 1.25, h, 'fn') + L('zxcvbnm') + L(',.') + key(I.shift, u * 1.25 + gap * 0, h, 'fn');
-  const arrow = opts.arrowPressed ? 'style="outline:2px solid #fff6"' : '';
-  const r4 = key('123', u * 1.75, h, 'fn', 15) + key('', u * 6.75 + gap * 7, h) + key('→', u * 1.25, h, 'fn' + (opts.arrowPressed ? ' pressed' : ''), 20) + key(I.down, u * 1.75 + gap * 0, h, 'fn', 22);
-  return `<div class="kb glass sheet" style="height:${669 - top}px;padding-top:12px">${row(r1)}${row(r2, gap)}${row(r3, gap)}${row(r4, gap)}<div class="homebar"></div></div>`;
+  return `<div class="kb glass sheet" style="height:${669 - top}px;padding-top:14px">${nativeKeys(W, 44, 13, opts)}<div class="homebar"></div></div>`;
 }
 
 /* floating toolbar row for the inner screen */
-function innerToolbar(y, mode = 'kb') {
+function innerToolbar(y, mode = 'kb', opts = {}) {
   const B = (c, w, extra = '') => `<span class="btn ${extra}" style="width:${w}px;height:40px">${c}</span>`;
   const g = (inner, w) => `<div class="glass cap" style="height:44px;padding:2px;${w ? 'width:' + w + 'px;' : ''}">${inner}</div>`;
   return `<div style="position:absolute;left:22px;right:22px;top:${y}px;display:flex;align-items:center;gap:10px;z-index:4">
     ${g(B('esc', 56))}
     ${g(`<span class="btn" style="width:38px;height:40px">${I.grid}</span><span style="display:flex;gap:7px;padding:0 8px 0 2px">${apps(28, 6)}</span>`)}
-    ${g(B('⇧⇥', 46) + B('⌃C', 46) + '<span class="sep"></span>' + B('/', 40) + B('@', 40) + B('⇧↵', 46))}
+    ${g(B('⇧⇥', 46) + B('⌃C', 46) + '<span class="sep"></span>' + B('/', 40) + B('@', 40) + B('⇧↵', 46) + '<span class="sep"></span>' + `<span class="btn ${opts.arrow ? 'sel' : ''}" data-arrow style="width:40px;height:40px">→</span>`)}
     <span style="flex:1"></span>
     ${g(B('⌃', 40) + B('⌥', 40) + B('⌘', 40, 'on'))}
     ${g(B(I.kb, 46, mode === 'kb' ? 'sel' : '') + B(I.pad, 46, mode === 'pad' ? 'sel' : ''))}
@@ -324,8 +347,8 @@ function innerToolbar(y, mode = 'kb') {
 
 function innerDesktop() {
   return `<div class="wall"></div>${menubar('Terminal')}
-    ${terminal(34, 40, 520, 352)}
-    ${browser(574, 58, 344, 300)}`;
+    ${terminal(34, 40, 520, 300)}
+    ${browser(574, 58, 344, 270)}`;
 }
 
 /* ---------- artboards ---------- */
@@ -342,21 +365,15 @@ AB.o1 = () => `<div class="wall"></div>${menubar('Terminal', true)}
   </div>`;
 
 AB.o2 = () => {
-  const W = 420, pad = 8, gap = 5, h = 40, u = (W - pad * 2 - gap * 9) / 10;
-  const L = s => [...s].map(c => key(c, u, h, '', 21)).join('');
-  const vb = (c, w, cls = '') => `<span class="btn ${cls}" style="width:${w}px;height:36px;font-size:14px">${c}</span>`;
+  const vb = (c, w, cls = '') => `<span class="btn ${cls}" style="width:${w}px;height:34px;font-size:14px">${c}</span>`;
   const vibe = `<div style="display:flex;align-items:center;gap:6px;padding:0 8px">
-      <div class="glass cap" style="padding:2px">${vb('esc', 44)}</div>
-      <div class="glass cap" style="padding:2px">${vb('⇧⇥', 38)}${vb('⌃C', 38)}${vb('/', 30)}${vb('@', 30)}${vb('⇧↵', 38)}</div>
+      <div class="glass cap" style="padding:2px">${vb('esc', 42)}</div>
+      <div class="glass cap" style="padding:2px">${vb('⇧⇥', 36)}${vb('⌃C', 36)}${vb('/', 28)}${vb('@', 28)}${vb('⇧↵', 36)}${vb('→', 30)}</div>
       <span style="flex:1"></span>
-      <div class="glass cap" style="padding:2px">${vb(I.cmd, 36)}${vb(I.pad, 36)}</div></div>`;
-  const rows = `<div class="krow" style="gap:${gap}px;margin-top:10px">${L('qwertyuiop')}</div>
-    <div class="krow" style="gap:${gap}px;margin-top:9px">${L('asdfghjkl')}</div>
-    <div class="krow" style="gap:${gap}px;margin-top:9px">${key(I.shift, u * 1.35, h, 'fn', 20)}<span style="width:${u * .15 - gap / 2}px"></span>${L('zxcvbnm')}<span style="width:${u * .15 - gap / 2}px"></span>${key(I.del, u * 1.35, h, 'fn', 20)}</div>
-    <div class="krow" style="gap:${gap}px;margin-top:9px">${key('123', u * 1.35, h, 'fn', 14)}${key('', u * 5.2 + gap * 4, h)}${key('→', u * 1.1, h, 'fn', 19)}${key('return', u * 2.35 + gap * 2, h, 'go', 14)}</div>`;
+      <div class="glass cap" style="padding:2px">${vb(I.cmd, 34)}${vb(I.pad, 34)}</div></div>`;
   return `<div class="wall"></div>${menubar('Terminal', true)}
     ${terminal(10, 34, 344, 300, { lines: 'short' })}
-    <div class="kb glass sheet" style="height:262px;padding-top:12px">${vibe}${rows}<div class="homebar"></div></div>`;
+    <div class="kb glass sheet" style="height:262px;padding-top:12px">${vibe}<div style="margin-top:12px">${nativeKeys(420, 38, 11)}</div><div class="homebar"></div></div>`;
 };
 
 AB.o3 = () => `<div style="position:absolute;inset:0;filter:saturate(.75) brightness(.82)">${AB.o1().replace(/<div style="position:absolute;right:10px[\s\S]*$/, '')}</div>
@@ -368,7 +385,7 @@ AB.o3 = () => `<div style="position:absolute;inset:0;filter:saturate(.75) bright
     <div class="glass cap" style="flex-direction:column;width:50px;padding:4px 0"><span class="btn" style="width:46px;height:46px">${I.cmd}</span><span class="btn" style="width:46px;height:46px">${I.more}</span></div></div>
   <div class="glass cap" style="position:absolute;left:50%;bottom:26px;transform:translateX(-50%);height:34px;padding:0 14px;font-size:12px;z-index:5;white-space:nowrap;color:#ffffffd0">已排队 3 个按键 · 恢复后发送</div>`;
 
-const KB_TOP = 464;               // keyboard sheet top on the inner screen
+const KB_TOP = 669 - (14 + 4 * 44 + 3 * 13 + 22);               // keyboard sheet top on the inner screen
 const KU = (951 - 44 - 70) / 11.5;  // inner key unit
 const ARROW = { x: 22 + 1.75 * KU + 7 + 6.75 * KU + 49 + 7 + .625 * KU, y: KB_TOP + 12 + 3 * 47 + 20 };
 AB.i1 = () => `${innerDesktop()}<div style="position:absolute;left:700px;top:300px">${cursorSvg}</div>${innerToolbar(KB_TOP - 54, 'kb')}${innerKeyboard(951, KB_TOP)}`;
@@ -384,9 +401,9 @@ AB.i2 = () => {
       <div class="homebar"></div></div>`;
 };
 
-AB.i3 = () => `${innerDesktop()}${innerToolbar(KB_TOP - 54, 'kb')}${innerKeyboard(951, KB_TOP, { arrowPressed: true })}
+AB.i3 = () => `${innerDesktop()}${innerToolbar(KB_TOP - 54, 'kb', { arrow: true })}${innerKeyboard(951, KB_TOP)}
   <div style="position:absolute;inset:0;background:#0000;pointer-events:none"></div>
-  <div class="flower glass" style="left:${ARROW.x - 75}px;top:${ARROW.y - 170}px;z-index:6">
+  <div class="flower glass" data-flower style="z-index:6">
     <span class="btn" style="grid-area:1/2">↑</span><span class="btn" style="grid-area:2/1">←</span><span class="btn sel" style="grid-area:2/3;width:44px;height:44px;place-self:center">→</span><span class="btn" style="grid-area:3/2">↓</span>
     <span class="c" style="place-self:center;width:8px;height:8px;border-radius:50%;background:#fff9"></span></div>`;
 
@@ -417,55 +434,85 @@ AB.i5 = () => `<div style="position:absolute;inset:-40px;filter:blur(28px) satur
   </div>`;
 
 
-/* ---------- inner portrait (669 x 951) ---------- */
-const PW = 669, PH = 951, P_PAD = 18, P_GAP = 6, P_H = 44;
-const PU = (PW - P_PAD * 2 - P_GAP * 10) / 11.5;
-const P_TOP = PH - (12 + 4 * P_H + 3 * 7 + 24);
-const P_ARROW = { x: P_PAD + 1.75 * PU + P_GAP + 6.75 * PU + 7 * P_GAP + P_GAP + .625 * PU, y: P_TOP + 12 + 3 * (P_H + 7) + P_H / 2 };
-function portraitKeyboard(opts = {}) {
-  const u = PU, gap = P_GAP, h = P_H;
-  const row = (keys, mt = 0) => `<div class="krow" style="gap:${gap}px;margin-top:${mt}px">${keys}</div>`;
-  const L = s => [...s].map(c => key(c, u, h, '', 22)).join('');
-  const r1 = L('qwertyuiop') + key(I.del, u * 1.5, h, 'fn', 22);
-  const r2 = `<span style="width:${u * .5 - gap}px"></span>` + L('asdfghjkl') + key('return', u * 2 + gap, h, 'go', 14);
-  const r3 = key(I.shift, u * 1.25, h, 'fn', 22) + L('zxcvbnm') + L(',.') + key(I.shift, u * 1.25, h, 'fn', 22);
-  const r4 = key('123', u * 1.75, h, 'fn', 14) + key('', u * 6.75 + gap * 7, h) + key('→', u * 1.25, h, 'fn' + (opts.arrowPressed ? ' pressed' : ''), 20) + key(I.down, u * 1.75, h, 'fn', 22);
-  return `<div class="kb glass sheet" style="height:${PH - P_TOP}px;padding-top:12px">${row(r1)}${row(r2, 7)}${row(r3, 7)}${row(r4, 7)}<div class="homebar"></div></div>`;
+/* ---------- inner portrait: keyboard on the desktop (669 x 951) ---------- */
+const PW = 669, PH = 951, M = 10;                 // shared margin for window, panel and screen edge
+const NS = PW / 720;                               // native screenshot -> pt
+const PANEL_TOP = Math.round(630 * NS);             // native keyboard sheet top
+const ROWS_TOP = Math.round(686 * NS), KH = 53 * NS, VG = 16 * NS;
+const ROWS_END = ROWS_TOP + 4 * KH + 3 * VG;
+const STRIP = 34;
+const STATUS = 30;                                 // iOS status bar
+function statusBar() {
+  return `<div style="position:absolute;left:0;right:0;top:0;height:${STATUS}px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;font-size:14px;font-weight:600;z-index:3">
+    <span>19:21</span><span style="display:flex;gap:6px;align-items:center">${I.wifi.replace('<svg', '<svg width="16" height="16"')}<span style="width:24px;height:11px;border-radius:3px;box-shadow:0 0 0 1.2px #fffc;position:relative;display:inline-block"><span style="position:absolute;inset:2px 6px 2px 2px;background:#fff;border-radius:1px"></span></span></span></div>`;
 }
-function portraitToolbar(y, mode = 'kb', dockOpen = false) {
-  const B = (c, w, extra = '') => `<span class="btn ${extra}" style="width:${w}px;height:38px;font-size:14px">${c}</span>`;
-  const g = inner => `<div class="glass cap" style="height:42px;padding:2px">${inner}</div>`;
-  return `<div style="position:absolute;left:${P_PAD}px;right:${P_PAD}px;top:${y}px;display:flex;align-items:center;gap:8px;z-index:4">
-    ${g(B('esc', 50))}
-    ${g(B(I.grid, 42, dockOpen ? 'sel' : ''))}
-    ${g(B('⇧⇥', 40) + B('⌃C', 40) + '<span class="sep"></span>' + B('/', 34) + B('@', 34) + B('⇧↵', 40))}
+function fusionTerminal(x, y, w, h) {
+  const hist = [
+    `<div><span class="d">✻</span> <span class="b">Claude Code</span> <span class="m">~/Codex/KKRemote</span></div>`,
+    `<div class="u">&gt; 看一下 Sill 的竖屏布局，我们哪里可以更简洁</div>`,
+    `<div><span class="d">⏺</span> <span class="b">Read</span>(docs/design/mini-pad/liquid-glass.html)</div><div class="m">  ⎿ Read 560 lines</div>`,
+    `<div><span class="d">⏺</span> Sill 在键盘上方放了两排 44 pt 的功能键：</div>`,
+    `<div class="m">    Apps · 窗口缩略图 · Menus · 缩放 · Desktop · Settings</div>`,
+    `<div class="m">    esc tab ctrl opt cmd shift ← ↓ ↑ → 键盘 放大</div>`,
+    `<div><span class="d">⏺</span> 画面被压成上方一小块，桌面只剩 45%。</div>`,
+    `<div><span class="d">⏺</span> <span class="b">Search</span>(pattern: "MiniPadShortcutRow")</div>`,
+    `<div class="m">  ⎿ Found 6 files</div>`,
+    `<div><span class="d">⏺</span> 现在的竖屏布局在键盘上方有两排功能键，占了 160 pt。</div>`,
+    `<div class="u">&gt; 竖屏改成壁纸铺底，键盘像放在桌面上，窗口自动适配上方区域</div>`,
+    `<div><span class="d">⏺</span> <span class="b">Read</span>(MiniPadWorkspace.swift)</div><div class="m">  ⎿ Read 467 lines</div>`,
+    `<div><span class="d">⏺</span> <span class="b">Update</span>(MiniPadWorkspace.swift)</div>`,
+    `<div class="del">-  VStack { picture; dockBar; keyboard; shortcutRow }</div>`,
+    `<div class="add">+  ZStack { wallpaper; window.fit(visibleRect); keyboardPanel.padding(10) }</div>`,
+    `<div class="m">  ⎿ Updated with 31 additions and 14 removals</div>`,
+    `<div><span class="d">⏺</span> <span class="b">Bash</span>(xcodebuild test -scheme TransportLab)</div><div class="m">  ⎿ ** TEST SUCCEEDED ** · 42 tests</div>`,
+    `<div><span class="d">⏺</span> 已改好：窗口跟随键盘上沿自动调整，Dock 在竖屏下隐藏。</div>`
+  ].join('');
+  return `<div class="win term" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;display:flex;flex-direction:column;border-radius:16px">
+    <div class="tb"><i></i><i></i><i></i><span>claude — KKRemote — ${Math.round(w / 7.6)}×${Math.round((h - 28) / 20)}</span></div>
+    <div class="tbody" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden">${hist}
+      <div class="box">&gt; <span class="caret"></span></div><div class="m" style="font-size:11px;margin-top:4px">⏵⏵ accept edits on · shift+tab to cycle</div></div></div>`;
+}
+function panelStrip(mode) {
+  const C = (c, w, cls = '') => `<span class="btn ${cls}" style="width:${w}px;height:${STRIP}px;font-size:14px;background:#ffffff14;box-shadow:inset 0 .5px 0 #ffffff40">${c}</span>`;
+  const T = (c, w, cls = '') => `<span class="btn ${cls}" style="width:${w}px;height:${STRIP - 4}px">${c}</span>`;
+  const y = PANEL_TOP + (ROWS_TOP - PANEL_TOP - STRIP) / 2 + 1;
+  return `<div style="position:absolute;left:${20 * NS}px;right:${20 * NS}px;top:${y}px;display:flex;align-items:center;gap:6px;height:${STRIP}px;z-index:5">
+    ${C('esc', 46)}${C('⇧⇥', 40)}${C('⌃C', 40)}${C('/', 34)}${C('@', 34)}${C('⇧↵', 40)}${C('→', 38)}
     <span style="flex:1"></span>
-    ${g(B('⌃', 34) + B('⌥', 34) + B('⌘', 34, 'on'))}
-    ${g(B(I.kb, 40, mode === 'kb' ? 'sel' : '') + B(I.pad, 40, mode === 'pad' ? 'sel' : ''))}
-    ${g(B(I.more, 38))}
+    ${C('⌘', 38, 'on')}
+    <span class="cap" style="padding:2px;background:#ffffff14;box-shadow:inset 0 .5px 0 #ffffff40">${T(I.kb, 40, mode === 'kb' ? 'sel' : '')}${T(I.pad, 40, mode === 'pad' ? 'sel' : '')}</span>
   </div>`;
 }
-function portraitDesktop() {
-  return `<div class="wall"></div>${menubar('Terminal')}
-    ${terminal(14, 36, PW - 28, 392)}
-    ${browser(14, 440, PW - 28, 214)}`;
+function dockBand() {
+  const top = ROWS_END + 6, h = PH - M - top;
+  return `<div style="position:absolute;left:${M}px;right:${M}px;top:${top}px;height:${h}px;display:flex;align-items:center;justify-content:center;gap:12px;z-index:5">
+    <span class="btn" style="width:40px;height:40px;opacity:.85">${I.grid}</span>${apps(38, 8)}</div>`;
 }
-AB.p1 = () => `${portraitDesktop()}<div style="position:absolute;left:470px;top:560px">${cursorSvg}</div>${portraitToolbar(P_TOP - 52)}${portraitKeyboard()}`;
-AB.p2 = () => {
-  const gap = 10, usable = PW - P_PAD * 2 - gap, left = usable / 2.618, ph = PH - P_TOP - 38;
-  return `${portraitDesktop()}<div style="position:absolute;left:300px;top:540px">${cursorSvg}</div>${portraitToolbar(P_TOP - 52, 'pad')}
-    <div class="kb glass sheet" style="height:${PH - P_TOP}px">
-      <div class="pad" style="left:${P_PAD}px;top:14px;width:${left}px;height:${ph}px"><div class="hint"><b>视图</b>两指缩放<br>拖动平移</div>
-        <span class="touch" style="left:${left * .14}px;top:${ph * .12}px"></span><span class="touch" style="left:${left * .68}px;top:${ph * .7}px"></span></div>
-      <div class="pad" style="left:${P_PAD + left + gap}px;top:14px;width:${usable - left}px;height:${ph}px"><div class="hint"><b>指针</b>移动 · 轻点点击<br>两指滚动 · 按住拖拽</div>
-        <span class="touch" style="left:${(usable - left) * .78}px;top:${ph * .66}px"></span></div>
-      <div class="homebar"></div></div>`;
+function panel(mode = 'kb') {
+  const bg = `<div class="glass sheet" style="position:absolute;left:${M}px;right:${M}px;top:${PANEL_TOP}px;bottom:${M}px;border-radius:34px;z-index:4"></div>`;
+  let body;
+  if (mode === 'kb') {
+    body = `<div style="position:absolute;left:0;top:${ROWS_TOP}px;z-index:5">${nativeKeys(PW, KH, VG)}</div>`;
+  } else {
+    const x0 = 20 * NS, inner = PW - 2 * x0, g = 10, left = (inner - g) / 2.618, hh = ROWS_END - ROWS_TOP;
+    body = `<div style="position:absolute;left:${x0}px;top:${ROWS_TOP}px;width:${inner}px;height:${hh}px;z-index:5">
+      <div class="pad" style="left:0;top:0;width:${left}px;height:${hh}px"><div class="hint"><b>视图</b>两指缩放<br>拖动平移</div>
+        <span class="touch" style="left:${left * .12}px;top:${hh * .1}px"></span><span class="touch" style="left:${left * .66}px;top:${hh * .7}px"></span></div>
+      <div class="pad" style="left:${left + g}px;top:0;width:${inner - left - g}px;height:${hh}px"><div class="hint"><b>指针</b>移动 · 轻点点击<br>两指滚动 · 按住拖拽</div>
+        <span class="touch" style="left:${(inner - left - g) * .76}px;top:${hh * .64}px"></span></div></div>`;
+  }
+  return bg + panelStrip(mode) + body + dockBand();
+}
+const homeBar = `<div class="homebar" style="bottom:4px;z-index:5"></div>`;
+const winTop = STATUS + 4, winH = PANEL_TOP - M - winTop;
+AB.p1 = () => `<div class="wall"></div>${statusBar()}${fusionTerminal(M, winTop, PW - 2 * M, winH)}${panel('kb')}${homeBar}`;
+AB.p2 = () => `<div class="wall"></div>${statusBar()}${fusionTerminal(M, winTop, PW - 2 * M, winH)}<div style="position:absolute;left:420px;top:${winTop + winH - 150}px;z-index:2">${cursorSvg}</div>${panel('pad')}${homeBar}`;
+AB.p3 = () => {
+  const h = PH - winTop - M - 64;
+  const B = (c, cls = '') => `<span class="btn ${cls}" style="width:48px;height:44px">${c}</span>`;
+  return `<div class="wall"></div>${statusBar()}${fusionTerminal(M, winTop, PW - 2 * M, h)}
+    <div class="glass cap" style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);height:50px;padding:3px 6px;gap:2px;z-index:4">${B(I.kb)}${B(I.pad)}<span class="sep"></span>${B(I.more)}</div>${homeBar}`;
 };
-AB.p3 = () => `${portraitDesktop()}${portraitToolbar(P_TOP - 52, 'kb', true)}${portraitKeyboard({ arrowPressed: true })}
-  <div class="glass cap" style="position:absolute;left:${P_PAD}px;top:${P_TOP - 52 - 60}px;height:52px;padding:0 10px;gap:10px;z-index:5">${apps(36, 8)}</div>
-  <div class="flower glass" style="left:${P_ARROW.x - 75}px;top:${P_ARROW.y - 170}px;z-index:6">
-    <span class="btn" style="grid-area:1/2">↑</span><span class="btn" style="grid-area:2/1">←</span><span class="btn sel" style="grid-area:2/3;width:44px;height:44px;place-self:center">→</span><span class="btn" style="grid-area:3/2">↓</span>
-    <span class="c" style="place-self:center;width:8px;height:8px;border-radius:50%;background:#fff9"></span></div>`;
 
 /* ---------- mount & fit ---------- */
 document.querySelectorAll('.fit').forEach(fit => {
@@ -475,6 +522,13 @@ document.querySelectorAll('.fit').forEach(fit => {
   ab.innerHTML = AB[ab.id]();
   const resize = () => { const s = fit.clientWidth / w; ab.style.transform = `scale(${s})`; fit.style.height = h * s + 'px'; };
   new ResizeObserver(resize).observe(fit); resize();
+  const flower = ab.querySelector('[data-flower]'), arrow = ab.querySelector('[data-arrow]');
+  if (flower && arrow) {
+    let x = 0, y = 0, el = arrow;
+    while (el && el !== ab) { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent; }
+    flower.style.left = (x + arrow.offsetWidth / 2 - 75) + 'px';
+    flower.style.top = (y - 150 - 12) + 'px';
+  }
 });
 </script>
 </body>
