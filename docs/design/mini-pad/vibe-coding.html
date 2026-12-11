@@ -31,7 +31,7 @@
 
     /* ---------- device (left) ---------- */
     .device { width: 360px; border-radius: 22px; padding: 6px; background: #20302a; box-shadow: 0 14px 40px -24px #1a3326aa; }
-    .screen { border-radius: 17px; overflow: hidden; background: #d1d4da; display: flex; flex-direction: column; }
+    .screen { border-radius: 17px; overflow: hidden; background: #476d5d; display: flex; flex-direction: column; }
     .desktop { position: relative; height: 296px; overflow: hidden;
       background: linear-gradient(180deg, #b9c7b0 0%, #a9bba3 30%, #7f9e8a 55%, #5d8471 75%, #476d5d 100%); }
     .desktop::before { content: ""; position: absolute; inset: 40% -10% -10%; background: radial-gradient(120% 60% at 30% 10%, #9fb99e 0 40%, transparent 41%), radial-gradient(120% 60% at 80% 30%, #6f957f 0 40%, transparent 41%); opacity: .8; }
@@ -65,49 +65,53 @@
     .key svg, .sk svg { width: 1.5em; height: 1.5em; display: block; }
     .toast kbd { font-family: var(--mono); color: #fff; margin-left: 4px; }
 
-    /* ---------- keyboard (shared, scaled by font-size) ----------
-       Matches the reference keyboard: light gray tray, white rounded keys, blue return. */
-    .kb { background: #e2e3e8; padding: .8em .7em .3em; user-select: none; }
-    .krow { display: flex; gap: .62em; margin-bottom: .95em; }
-    .key { position: relative; flex: 1 1 0; min-width: 0; height: 3.15em; border-radius: .7em; background: #fff; box-shadow: 0 .06em .1em #0000001a; display: grid; place-items: center; font-size: 1em; color: #111; }
-    .key span { font-size: 1.55em; font-weight: 300; line-height: 1; }
-    .key.fn span { font-size: 1.05em; font-weight: 400; }
-    .key.go { background: #007aff; color: #fff; }
-    .key:active, .key.pressed, .key.on { background: #d4d7de; }
-    .key.go:active { background: #0062cc; }
-    .key svg { width: 1.45em; height: 1.45em; display: block; }
-    .key.go svg { width: 1.55em; height: 1.55em; }
-    .key.sp::after { content: "A"; position: absolute; right: .5em; bottom: .25em; font-size: .62em; color: #9a9ea6; }
-    .half { flex: .5 1 0; }
-    .w15 { flex-grow: 1.3; } .wsp { flex-grow: 6.3; }
+    /* ---------- keyboard ----------
+       Geometry is taken from an iOS 26 system keyboard screenshot (720 px wide):
+       side margin 20, key 58 x 53, radius 12, gaps 11 / 16, sheet corner 30.
+       --u is one screenshot pixel, set from the keyboard width in JS. */
+    .kb { --u: .5px; --tray: #e3e4e9; --cap: #fff; --ink: #111; --fnink: #111; --go: #007aff; --goink: #fff; --press: #c9ccd3; --active: #d1e3d3;
+      background: var(--tray); color: var(--ink); padding: calc(16 * var(--u)) calc(20 * var(--u)) 0; border-radius: calc(30 * var(--u)) calc(30 * var(--u)) 0 0; user-select: none; }
+    .kb.dark { --tray: #242528; --cap: #4a4a4d; --ink: #fff; --fnink: #fff; --go: #0a84ff; --goink: #fff; --press: #6b6b70; --active: #3d5a45; }
+    .krow { display: flex; justify-content: center; gap: calc(11 * var(--u)); margin-bottom: calc(16 * var(--u)); }
+    .key { position: relative; flex: 0 0 calc(58 * var(--u)); height: calc(53 * var(--u)); border-radius: calc(12 * var(--u)); background: var(--cap);
+      display: grid; place-items: center; color: var(--ink); }
+    .key span { font-size: calc(26 * var(--u)); font-weight: 400; line-height: 1; }
+    .key.fn span { font-size: calc(19 * var(--u)); }
+    .key svg { width: calc(25 * var(--u)); height: calc(25 * var(--u)); display: block; }
+    .key.go { background: var(--go); color: var(--goink); }
+    .key:active, .key.pressed, .key.on { background: var(--press); }
+    .key.go:active { filter: brightness(.85); }
+    .key.sp::after { content: "A"; position: absolute; right: calc(12 * var(--u)); bottom: calc(6 * var(--u)); font-size: calc(13 * var(--u)); opacity: .45; }
+    .key.wshift { flex-basis: calc(79 * var(--u)); }
+    .krow.r3 .key.wshift:first-child { margin-right: calc(14 * var(--u)); }
+    .krow.r3 .key.wshift:last-child { margin-left: calc(14 * var(--u)); }
+    .key.w123 { flex-basis: calc(86 * var(--u)); }
+    .key.w54 { flex-basis: calc(54 * var(--u)); }
+    .key.wsp { flex-basis: calc(358 * var(--u)); }
 
-    .dock { display: flex; align-items: center; gap: .6em; padding: .25em .5em .7em; }
-    .dock .apps { flex: 1; display: flex; justify-content: center; gap: .5em; }
-    .app { width: 3em; height: 3em; border-radius: .7em; display: grid; place-items: center; font-size: 1em; color: #fff; box-shadow: 0 .06em .18em #0003; position: relative; }
-    .app span { font-size: 1.4em; }
-    .app.run::after { content: ""; position: absolute; bottom: -.5em; width: .25em; height: .25em; border-radius: 50%; background: #333; }
-    .gear { width: 3em; height: 3em; display: grid; place-items: center; color: #6b6f77; font-size: 1em; }
-    .gear svg { width: 1.7em; height: 1.7em; }
+    .dock { display: flex; align-items: center; padding: calc(2 * var(--u)) 0 calc(18 * var(--u)); }
+    .dock .apps { flex: 1; display: flex; justify-content: center; gap: calc(12 * var(--u)); padding-left: calc(48 * var(--u)); }
+    .app { width: calc(50 * var(--u)); height: calc(50 * var(--u)); border-radius: calc(12 * var(--u)); display: grid; place-items: center; color: #fff; box-shadow: 0 1px 3px #0003; position: relative; }
+    .app span { font-size: calc(22 * var(--u)); }
+    .app.run::after { content: ""; position: absolute; bottom: calc(-8 * var(--u)); width: calc(4 * var(--u)); height: calc(4 * var(--u)); border-radius: 50%; background: currentColor; color: var(--ink); opacity: .7; }
+    .gear { width: calc(48 * var(--u)); display: grid; place-items: center; color: var(--ink); opacity: .55; }
+    .gear svg { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
 
-    /* original shortcut row (reference) */
-    .orow { display: flex; gap: .42em; margin-bottom: .95em; }
-    .okey { flex: 1 1 0; min-width: 0; height: 2.2em; border-radius: .55em; background: #fff; box-shadow: 0 .06em .1em #0000001a; display: grid; place-items: center; font-size: 1em; color: #222; }
-    .okey span { font-size: 1.1em; } .okey svg { width: 1.25em; height: 1.25em; display: block; } .okey.first { background: #d1e3d3; }
-
-    /* new shortcut row: the same small white keys as the reference row, grouped by spacing */
-    .srow { display: flex; gap: 1.25em; margin-bottom: .95em; }
-    .grp { display: flex; gap: .42em; flex: var(--n, 3) 1 0; min-width: 0; }
-    .grp.tail { flex: 1.15 1 0; }
-    .sk { flex: 1 1 0; min-width: 0; height: 2.2em; border-radius: .55em; background: #fff; box-shadow: 0 .06em .1em #0000001a; display: grid; place-items: center; color: #222; line-height: 1; }
-    .sk b { font-size: 1.1em; font-weight: 400; white-space: nowrap; }
-    .sk svg { width: 1.25em; height: 1.25em; display: block; }
-    .sk:active, .sk.pressed, .sk.on { background: #d1e3d3; }
+    /* shortcut rows: same keycap colour and corner ratio as the keys below */
+    .orow, .srow { display: flex; margin-bottom: calc(14 * var(--u)); }
+    .orow { gap: calc(8 * var(--u)); }
+    .okey, .sk { flex: 1 1 0; min-width: 0; height: calc(38 * var(--u)); border-radius: calc(10 * var(--u)); background: var(--cap); display: grid; place-items: center; color: var(--ink); line-height: 1; }
+    .okey span, .sk b { font-size: calc(17 * var(--u)); font-weight: 400; white-space: nowrap; }
+    .okey svg, .sk svg { width: calc(19 * var(--u)); height: calc(19 * var(--u)); display: block; }
+    .okey.first, .sk:active, .sk.pressed, .sk.on { background: var(--active); }
+    .srow { gap: calc(22 * var(--u)); }
+    .grp { display: flex; gap: calc(8 * var(--u)); flex: var(--n, 3) 1 0; min-width: 0; }
+    .grp.tail { flex: 1.1 1 0; }
 
     /* ---------- right panel ---------- */
     .panel h2 { margin: 0 0 4px; font-size: 20px; font-weight: 560; color: #234a3a; }
     .panel .sub { margin: 0 0 18px; font-size: 13.5px; color: #3f6352; }
-    .bigwrap { position: relative; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px #c8ccd2, 0 10px 30px -22px #1a2a2280; }
-    .big { font-size: clamp(8px, 1.02vw, 12px); }
+    .bigwrap { position: relative; max-width: 620px; }
     .big .toast, #toastB { font-size: 12px; top: auto; bottom: 14px; left: auto; right: 64px; transform: none; }
     .ann { display: flex; font-size: 12px; color: #4c5a52; margin: 0 0 6px; }
     .ann span { position: relative; padding-left: 10px; }
@@ -127,9 +131,12 @@
   <div class="crumb">KKRemote &nbsp;/&nbsp; mini pad</div>
   <div class="head">
     <h1>Vibe Coding 快捷键</h1>
+    <div style="display:flex;gap:8px">
+    <div class="seg" role="group" aria-label="外观"><button id="thL" aria-pressed="true">浅色</button><button id="thD" aria-pressed="false">深色</button></div>
     <div class="seg" role="group" aria-label="对比">
       <button id="vOld" aria-pressed="false">原版</button>
       <button id="vNew" aria-pressed="true">新版</button>
+    </div>
     </div>
   </div>
 
@@ -145,7 +152,7 @@
             </div>
             <div class="toast" id="toastS"></div>
           </div>
-          <div class="kb" id="kbS" style="font-size:6.6px"></div>
+          <div class="kb" id="kbS"></div>
         </div>
       </section>
       <p class="caption">Duo 展开和 iPad mini 共用这一套布局</p>
@@ -173,7 +180,7 @@
       <div class="why">
         <b>和原版相比</b>
         <ul>
-          <li>键盘、Dock 和按键样式与原版完全一致，快捷键行仍是同样的白色小键，只换内容和分组。</li>
+          <li>键盘尺寸、间距、圆角和面板圆角按 iOS 26 系统键盘截图逐像素换算，支持浅色和深色；快捷键行用同样的键帽颜色和圆角比例，只换内容和分组。</li>
           <li>13 个一样宽的键改成 4 组共 10 个：控制、选择、输入和 ⌘，组间多留一点空。</li>
           <li>统一用符号，不再混着写 <code>Tab</code>、<code>Esc</code> 和 <code>^C</code>；中文用途放在辅助功能标签和长按提示里。</li>
           <li>去掉和底行重复的地球、麦克风；聚焦搜索移到 ⌘ 页。</li>
@@ -193,7 +200,7 @@ const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const SHIFT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 4l8 8h-4.5v7h-7v-7H4z"/></svg>';
 const DEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M8.5 5H20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H8.5L3 12z"/><path d="M11 9.5l5 5M16 9.5l-5 5"/></svg>';
 const SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>';
-const S = { version: 'new', page: 'agent', mods: new Set(), prompt: '', log: [], menu: null, mode: 0, shift: false };
+const S = { theme: 'light', version: 'new', page: 'agent', mods: new Set(), prompt: '', log: [], menu: null, mode: 0, shift: false };
 const SLASH = [['/review', '审查改动'], ['/model', '选择模型'], ['/status', '会话状态'], ['/compact', '压缩上下文']];
 const FILES = [['@README.md', ''], ['@docs/design/mini-pad/', '目录'], ['@Apps/TransportLab/', '目录']];
 const MODES = ['默认', '自动接受编辑', '计划'];
@@ -230,9 +237,9 @@ function keyboard() {
   const letters = r => [...r].map(c => k(c, S.shift ? c.toUpperCase() : c)).join('');
   return shortcutRow() +
     '<div class="krow">' + letters('qwertyuiop') + '</div>' +
-    '<div class="krow"><span class="half"></span>' + letters('asdfghjkl') + '<span class="half"></span></div>' +
-    '<div class="krow">' + k('shift', SHIFT, 'fn w15' + (S.shift ? ' on' : ''), 'shift') + '<span class="half" style="flex-grow:.2"></span>' + letters('zxcvbnm') + '<span class="half" style="flex-grow:.2"></span>' + k('bksp', DEL, 'fn w15', '删除') + '</div>' +
-    '<div class="krow">' + k('123', '123', 'fn w15') + k('globe', GLOBE, 'fn', 'Mac 输入法') + k(' ', '', 'wsp sp', '空格') + k('mic', MIC, 'fn', '听写') + k('enter', SEARCH, 'go w15', '回车') + '</div>' +
+    '<div class="krow">' + letters('asdfghjkl') + '</div>' +
+    '<div class="krow r3">' + k('shift', SHIFT, 'fn wshift' + (S.shift ? ' on' : ''), 'shift') + letters('zxcvbnm') + k('bksp', DEL, 'fn wshift', '删除') + '</div>' +
+    '<div class="krow">' + k('123', '123', 'fn w123') + k('globe', GLOBE, 'fn w54', 'Mac 输入法') + k(' ', '', 'wsp sp', '空格') + k('mic', MIC, 'fn w54', '听写') + k('enter', SEARCH, 'go w123', '回车') + '</div>' +
     '<div class="dock"><div class="apps">' +
       '<span class="app" style="background:linear-gradient(100deg,#3b8df6 50%,#9fd0ff 50%)"><span>☺</span></span>' +
       '<span class="app" style="background:radial-gradient(#fff 30%,#3a9cf5 32%)"><span style="color:#e33">✦</span></span>' +
@@ -263,6 +270,8 @@ function render() {
   $('vNew').setAttribute('aria-pressed', String(S.version === 'new'));
   const kb = keyboard();
   $('kbS').innerHTML = kb; $('kbB').innerHTML = kb;
+  for (const id of ['kbS', 'kbB']) $(id).classList.toggle('dark', S.theme === 'dark');
+  $('thL').setAttribute('aria-pressed', String(S.theme !== 'dark')); $('thD').setAttribute('aria-pressed', String(S.theme === 'dark'));
   $('tty').innerHTML = terminal();
   $('sub').textContent = S.version === 'old'
     ? '原版：13 个键一样大，地球和麦克风与底行重复。'
@@ -330,6 +339,11 @@ function press(key) {
 for (const id of ['kbS', 'kbB']) {
   $(id).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) press(b.dataset.k); });
 }
+$('thL').onclick = () => { S.theme = 'light'; render(); };
+$('thD').onclick = () => { S.theme = 'dark'; render(); };
+const fitUnits = () => { for (const id of ['kbS', 'kbB']) { const el = $(id); el.style.setProperty('--u', (el.clientWidth / 720) + 'px'); } };
+new ResizeObserver(fitUnits).observe($('kbB'));
+new ResizeObserver(fitUnits).observe($('kbS'));
 $('vOld').onclick = () => { S.version = 'old'; render(); };
 $('vNew').onclick = () => { S.version = 'new'; render(); };
 
