@@ -65,43 +65,43 @@
     .key svg, .sk svg { width: 1.5em; height: 1.5em; display: block; }
     .toast kbd { font-family: var(--mono); color: #fff; margin-left: 4px; }
 
-    /* ---------- keyboard (shared, scaled by font-size) ---------- */
-    .kb { background: #d1d4da; padding: .7em .55em .4em; user-select: none; }
-    .krow { display: flex; gap: .55em; margin-bottom: .75em; }
-    .key { flex: 1 1 0; min-width: 0; height: 3.5em; border-radius: .55em; background: #fff; box-shadow: 0 .1em 0 #898d95; display: grid; place-items: center; font-size: 1em; color: #111; }
-    .key span { font-size: 1.45em; }
-    .key.fn { background: #abb0ba; } .key.fn span { font-size: 1.05em; }
-    .key.go { background: #2f7cf6; color: #fff; }
-    .key:active, .key.pressed { background: #b7bcc6; }
-    .key.fn:active { background: #fff; }
-    .key.go:active { background: #2466cc; }
+    /* ---------- keyboard (shared, scaled by font-size) ----------
+       Matches the reference keyboard: light gray tray, white rounded keys, blue return. */
+    .kb { background: #e2e3e8; padding: .8em .7em .3em; user-select: none; }
+    .krow { display: flex; gap: .62em; margin-bottom: .95em; }
+    .key { position: relative; flex: 1 1 0; min-width: 0; height: 3.15em; border-radius: .7em; background: #fff; box-shadow: 0 .06em .1em #0000001a; display: grid; place-items: center; font-size: 1em; color: #111; }
+    .key span { font-size: 1.55em; font-weight: 300; line-height: 1; }
+    .key.fn span { font-size: 1.05em; font-weight: 400; }
+    .key.go { background: #007aff; color: #fff; }
+    .key:active, .key.pressed, .key.on { background: #d4d7de; }
+    .key.go:active { background: #0062cc; }
+    .key svg { width: 1.45em; height: 1.45em; display: block; }
+    .key.go svg { width: 1.55em; height: 1.55em; }
+    .key.sp::after { content: "A"; position: absolute; right: .5em; bottom: .25em; font-size: .62em; color: #9a9ea6; }
     .half { flex: .5 1 0; }
-    .w15 { flex-grow: 1.45; } .w2 { flex-grow: 1.9; } .wsp { flex-grow: 5.2; }
-    .key.fn.on { background: #fff; }
+    .w15 { flex-grow: 1.3; } .wsp { flex-grow: 6.3; }
 
-    .dock { display: flex; align-items: center; gap: .6em; padding: .5em .8em .9em; }
-    .dock .apps { flex: 1; display: flex; justify-content: center; gap: .55em; }
-    .app { width: 3.2em; height: 3.2em; border-radius: .8em; display: grid; place-items: center; font-size: 1em; color: #fff; box-shadow: 0 .08em .2em #0003; position: relative; }
-    .app span { font-size: 1.45em; }
-    .app.run::after { content: ""; position: absolute; bottom: -.55em; width: .3em; height: .3em; border-radius: 50%; background: #333; }
-    .gear { width: 3em; height: 3em; display: grid; place-items: center; color: #5b6069; font-size: 1em; }
-    .gear span { font-size: 1.7em; }
+    .dock { display: flex; align-items: center; gap: .6em; padding: .25em .5em .7em; }
+    .dock .apps { flex: 1; display: flex; justify-content: center; gap: .5em; }
+    .app { width: 3em; height: 3em; border-radius: .7em; display: grid; place-items: center; font-size: 1em; color: #fff; box-shadow: 0 .06em .18em #0003; position: relative; }
+    .app span { font-size: 1.4em; }
+    .app.run::after { content: ""; position: absolute; bottom: -.5em; width: .25em; height: .25em; border-radius: 50%; background: #333; }
+    .gear { width: 3em; height: 3em; display: grid; place-items: center; color: #6b6f77; font-size: 1em; }
+    .gear svg { width: 1.7em; height: 1.7em; }
 
-    /* original shortcut row (as shipped by the previous draft) */
-    .orow { display: flex; gap: .4em; margin-bottom: .75em; }
-    .okey { flex: 1 1 0; min-width: 0; height: 2.5em; border-radius: .5em; background: #e6e8ec; display: grid; place-items: center; font-size: 1em; color: #222; }
-    .okey span { font-size: 1.12em; } .okey svg { width: 1.3em; height: 1.3em; display: block; } .okey.first { background: #cfe1d4; }
+    /* original shortcut row (reference) */
+    .orow { display: flex; gap: .42em; margin-bottom: .95em; }
+    .okey { flex: 1 1 0; min-width: 0; height: 2.2em; border-radius: .55em; background: #fff; box-shadow: 0 .06em .1em #0000001a; display: grid; place-items: center; font-size: 1em; color: #222; }
+    .okey span { font-size: 1.1em; } .okey svg { width: 1.25em; height: 1.25em; display: block; } .okey.first { background: #d1e3d3; }
 
-    /* new shortcut row: native iOS shortcut bar (borderless glyph buttons on the keyboard background);
-       the four keyboard rows below stay exactly as the system keyboard */
-    .srow { display: flex; justify-content: space-between; align-items: center; height: 2.5em; margin: 0 .1em .75em; }
-    .grp { display: flex; gap: .15em; align-items: center; }
-    .grp + .grp.join { margin-left: -1.2em; }
-    .sk { min-width: 2.9em; height: 2.5em; padding: 0 .55em; border-radius: .5em; display: grid; place-items: center; color: #111; line-height: 1; }
-    .sk b { font-size: 1.25em; font-weight: 400; letter-spacing: -.01em; white-space: nowrap; }
-    .sk:active, .sk.pressed { background: #00000014; }
-    .sk.on { background: #ffffffb3; color: #0a63e0; }
-    .bar-sep { width: 1px; height: 1.3em; background: #8e939c66; margin: 0 .35em; }
+    /* new shortcut row: the same small white keys as the reference row, grouped by spacing */
+    .srow { display: flex; gap: 1.25em; margin-bottom: .95em; }
+    .grp { display: flex; gap: .42em; flex: var(--n, 3) 1 0; min-width: 0; }
+    .grp.tail { flex: 1.15 1 0; }
+    .sk { flex: 1 1 0; min-width: 0; height: 2.2em; border-radius: .55em; background: #fff; box-shadow: 0 .06em .1em #0000001a; display: grid; place-items: center; color: #222; line-height: 1; }
+    .sk b { font-size: 1.1em; font-weight: 400; white-space: nowrap; }
+    .sk svg { width: 1.25em; height: 1.25em; display: block; }
+    .sk:active, .sk.pressed, .sk.on { background: #d1e3d3; }
 
     /* ---------- right panel ---------- */
     .panel h2 { margin: 0 0 4px; font-size: 20px; font-weight: 560; color: #234a3a; }
@@ -173,8 +173,8 @@
       <div class="why">
         <b>和原版相比</b>
         <ul>
-          <li>键盘四行和原生 iOS 键盘完全一致，只换最上面一行。这一行做成 iOS 原生快捷栏的样子：无边框符号按钮直接放在键盘底色上，按下时出现浅灰底。</li>
-          <li>13 个一样宽的键改成左、中、右三组共 10 个，分别是控制、选择和输入。</li>
+          <li>键盘、Dock 和按键样式与原版完全一致，快捷键行仍是同样的白色小键，只换内容和分组。</li>
+          <li>13 个一样宽的键改成 4 组共 10 个：控制、选择、输入和 ⌘，组间多留一点空。</li>
           <li>统一用符号，不再混着写 <code>Tab</code>、<code>Esc</code> 和 <code>^C</code>；中文用途放在辅助功能标签和长按提示里。</li>
           <li>去掉和底行重复的地球、麦克风；聚焦搜索移到 ⌘ 页。</li>
           <li>补上原来没有的 ⌘、⌥ 和复制粘贴，远程控制 Mac 离不开这些。</li>
@@ -189,6 +189,9 @@
 const $ = id => document.getElementById(id);
 const GLOBE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>';
 const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>';
+const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+const SHIFT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 4l8 8h-4.5v7h-7v-7H4z"/></svg>';
+const DEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M8.5 5H20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H8.5L3 12z"/><path d="M11 9.5l5 5M16 9.5l-5 5"/></svg>';
 const SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>';
 const S = { version: 'new', page: 'agent', mods: new Set(), prompt: '', log: [], menu: null, mode: 0, shift: false };
 const SLASH = [['/review', '审查改动'], ['/model', '选择模型'], ['/status', '会话状态'], ['/compact', '压缩上下文']];
@@ -211,14 +214,16 @@ function shortcutRow() {
     const on = m => S.mods.has(m) ? 'on' : '';
     return '<div class="srow">' +
       '<div class="grp">' + sk('m-ctrl', '⌃', 'control', on('ctrl')) + sk('m-opt', '⌥', 'option', on('opt')) + sk('m-cmd', '⌘', 'command', on('cmd')) + '</div>' +
-      '<div class="grp">' + sk('cmd-c', '⌘C', '复制') + sk('cmd-v', '⌘V', '粘贴') + sk('cmd-z', '⌘Z', '撤销') + sk('cmd-k', '⌘K', '清屏') + '</div>' +
-      '<div class="grp">' + sk('spotlight', SEARCH, '聚焦搜索 ⌘ Space') + '<span class="bar-sep"></span>' + sk('page', '⌘', '返回 Agent 快捷键', 'on') + '</div>' +
+      '<div class="grp" style="--n:4">' + sk('cmd-c', '⌘C', '复制') + sk('cmd-v', '⌘V', '粘贴') + sk('cmd-z', '⌘Z', '撤销') + sk('cmd-k', '⌘K', '清屏') + '</div>' +
+      '<div class="grp" style="--n:1">' + sk('spotlight', SEARCH, '聚焦搜索 ⌘ Space') + '</div>' +
+      '<div class="grp tail">' + sk('page', '⌘', '返回 Agent 快捷键', 'on') + '</div>' +
       '</div>';
   }
   return '<div class="srow">' +
     '<div class="grp">' + sk('esc', 'esc', '中断 Agent') + sk('stab', '⇧⇥', '切换模式') + sk('ctrlc', '⌃C', '清空输入') + '</div>' +
     '<div class="grp">' + sk('up', '↑', '上') + sk('down', '↓', '下') + sk('tab', '⇥', '补全') + '</div>' +
-    '<div class="grp">' + sk('/', '/', '命令') + sk('@', '@', '引用文件') + sk('newline', '⇧↵', '换行') + '<span class="bar-sep"></span>' + sk('page', '⌘', 'Mac 组合键') + '</div>' +
+    '<div class="grp">' + sk('/', '/', '命令') + sk('@', '@', '引用文件') + sk('newline', '⇧↵', '换行') + '</div>' +
+    '<div class="grp tail">' + sk('page', '⌘', 'Mac 组合键') + '</div>' +
     '</div>';
 }
 function keyboard() {
@@ -226,8 +231,8 @@ function keyboard() {
   return shortcutRow() +
     '<div class="krow">' + letters('qwertyuiop') + '</div>' +
     '<div class="krow"><span class="half"></span>' + letters('asdfghjkl') + '<span class="half"></span></div>' +
-    '<div class="krow">' + k('shift', '⇧', 'fn w15' + (S.shift ? ' on' : ''), 'shift') + '<span class="half" style="flex-grow:.2"></span>' + letters('zxcvbnm') + '<span class="half" style="flex-grow:.2"></span>' + k('bksp', '⌫', 'fn w15', '删除') + '</div>' +
-    '<div class="krow">' + k('123', '123', 'fn w15') + k('globe', GLOBE, 'fn', 'Mac 输入法') + k(' ', '', 'wsp', '空格') + k('mic', MIC, 'fn', '听写') + k('enter', SEARCH, 'go w15', '回车') + '</div>' +
+    '<div class="krow">' + k('shift', SHIFT, 'fn w15' + (S.shift ? ' on' : ''), 'shift') + '<span class="half" style="flex-grow:.2"></span>' + letters('zxcvbnm') + '<span class="half" style="flex-grow:.2"></span>' + k('bksp', DEL, 'fn w15', '删除') + '</div>' +
+    '<div class="krow">' + k('123', '123', 'fn w15') + k('globe', GLOBE, 'fn', 'Mac 输入法') + k(' ', '', 'wsp sp', '空格') + k('mic', MIC, 'fn', '听写') + k('enter', SEARCH, 'go w15', '回车') + '</div>' +
     '<div class="dock"><div class="apps">' +
       '<span class="app" style="background:linear-gradient(100deg,#3b8df6 50%,#9fd0ff 50%)"><span>☺</span></span>' +
       '<span class="app" style="background:radial-gradient(#fff 30%,#3a9cf5 32%)"><span style="color:#e33">✦</span></span>' +
@@ -236,7 +241,7 @@ function keyboard() {
       '<span class="app" style="background:repeating-linear-gradient(#fff 0 .5em,#f1c9c9 .5em .58em)"></span>' +
       '<span class="app" style="background:#3a3a3c"><span>±</span></span>' +
       '<span class="app run" style="background:#111"><span style="font-family:var(--mono);font-size:1.1em">&gt;_</span></span>' +
-    '</div><span class="gear" aria-label="设置"><span>⚙︎</span></span></div>';
+    '</div><span class="gear" aria-label="设置">' + GEAR + '</span></div>';
 }
 
 /* ---------- terminal ---------- */
@@ -261,7 +266,7 @@ function render() {
   $('tty').innerHTML = terminal();
   $('sub').textContent = S.version === 'old'
     ? '原版：13 个键一样大，地球和麦克风与底行重复。'
-    : S.page === 'mac' ? '⌘ 页：Mac 组合键。粘滞修饰键点一下，只作用于下一个按键。' : '键盘本身不动，只把最上面一行换成 iOS 原生快捷栏：左边控制 Agent，中间选择，右边输入和 ⌘。';
+    : S.page === 'mac' ? '⌘ 页：Mac 组合键。粘滞修饰键点一下，只作用于下一个按键。' : '键盘不动，只换快捷键行：控制 Agent、选择、输入、⌘ 组合键四组。地球和麦克风只留在底行。';
   $('ann').innerHTML = '';
   $('table').hidden = S.version === 'old';
 }
