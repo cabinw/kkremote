@@ -94,6 +94,7 @@ struct MiniPadSessionPanel: View {
             shape.fill(Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.45))
         }
         .miniPadGlass(shape)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadSessionPanel")
     }
 
@@ -389,6 +390,7 @@ struct MiniPadAllAppsSheet: View {
             shape.fill(Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.45))
         }
         .miniPadGlass(shape)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadAllAppsSheet")
     }
 }

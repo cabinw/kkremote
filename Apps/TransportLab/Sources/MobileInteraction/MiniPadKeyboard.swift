@@ -276,6 +276,7 @@ struct MiniPadPortraitStrip: View {
             collapseButton
         }
         .frame(height: 34)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadPortraitStrip")
     }
 
@@ -524,6 +525,7 @@ struct MiniPadLandscapeToolbar: View {
             .accessibilityIdentifier("miniPadMore")
         }
         .frame(height: 44)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadLandscapeToolbar")
     }
 
@@ -694,6 +696,7 @@ struct MiniPadOuterCompactStrip: View {
             .miniPadGlass(Capsule(), interactive: true)
         }
         .frame(height: 34)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadOuterCompactStrip")
     }
 
