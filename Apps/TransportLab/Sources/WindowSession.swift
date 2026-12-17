@@ -101,6 +101,9 @@ struct WindowMessage: Codable {
     var cursor: RemoteCursorShape? = nil
     var pointerX: Double? = nil
     var pointerY: Double? = nil
+    var voiceActive: Bool? = nil
+    var voiceMicInstalled: Bool? = nil
+    var voiceSampleRate: Int? = nil
 
     func preview(for request: String?, window: String?, media: String?) -> MiniPadPreview? {
         guard action == "miniPadPreview", let request, request == requestID,

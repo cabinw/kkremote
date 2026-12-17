@@ -145,6 +145,7 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
     private var sdkDropDiagnostics: SDKDropDiagnostics?
     private var peer: RTCPeerConnection!
     private var channel: RTCDataChannel?
+    private var voiceChannel: RTCDataChannel?
     #if os(macOS)
     private var desktopViewport: WindowViewport?
     func updateDesktopViewport(_ viewport: WindowViewport?) {
@@ -191,6 +192,8 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
     var onSample: ((LabSample) -> Void)?
     var onFailure: ((String) -> Void)?
     var onSourceFailure: ((String) -> Void)?
+    var onVoiceAudioData: ((Data) -> Void)?
+    var onVoiceChannelReady: ((Bool) -> Void)?
 
     init(isHost: Bool, preset: LabPreset, route: MediaRoute = .directICE, endpointHost: String = "", mediaPort: UInt16 = 45991, receiveDepth: Int = 16, bridgeTransport: BridgeTransportKind = .network, captureWindowID: UInt32? = nil, captureDisplayID: UInt32? = nil, expectedWindowProcessID: Int32? = nil, nativeWindowPixels: Bool = false, windowViewport: WindowViewport? = nil, requiresNativeClientPixels: Bool = false, hdr: Bool = false, sdrReceiver: Bool = false, traceDirectory: URL? = nil) throws {
         self.traceDirectory = traceDirectory
@@ -273,6 +276,11 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
             settings.isOrdered = true
             channel = pc.dataChannel(forLabel: "control-probe", configuration: settings)
             channel?.delegate = self
+            let voiceSettings = RTCDataChannelConfiguration()
+            voiceSettings.isOrdered = true
+            voiceSettings.maxPacketLifeTime = 80
+            voiceChannel = pc.dataChannel(forLabel: "voice-audio", configuration: voiceSettings)
+            voiceChannel?.delegate = self
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             self?.poll(); self?.ping()
@@ -446,6 +454,8 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
         receiverTelemetry.endPresentations()
         if let remoteTrack { remoteTrack.remove(frameCounter); PresentationDiagnostics.remove(remoteTrack) }; remoteTrack = nil
         channel?.delegate = nil; channel?.close(); channel = nil
+        voiceChannel?.delegate = nil; voiceChannel?.close(); voiceChannel = nil
+        onVoiceAudioData = nil; onVoiceChannelReady = nil
         peer.delegate = nil; peer.close(); outstandingPings.removeAll()
         sdkDropDiagnostics?.stop(); sdkDropDiagnostics = nil
         let trace = encoderTelemetry.trace, directory = traceDirectory
@@ -461,6 +471,12 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
         }
         if let bridge { self.bridge = nil; bridge.stop(completion: drained) }
         else { drained() }
+    }
+
+    func sendVoiceAudio(_ data: Data) -> Bool {
+        guard !stopped, let voiceChannel, voiceChannel.readyState == .open,
+              voiceChannel.bufferedAmount < 64 * 1024 else { return false }
+        return voiceChannel.sendData(RTCDataBuffer(data: data, isBinary: true))
     }
 
     private func ping() {
@@ -615,7 +631,16 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
     func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.stopped else { dataChannel.close(); return }
-            self.channel = dataChannel; dataChannel.delegate = self
+            if dataChannel.label == "voice-audio" {
+                self.voiceChannel?.delegate = nil
+                self.voiceChannel?.close()
+                self.voiceChannel = dataChannel
+                dataChannel.delegate = self
+                self.onVoiceChannelReady?(dataChannel.readyState == .open)
+            } else {
+                self.channel = dataChannel
+                dataChannel.delegate = self
+            }
         }
     }
     func peerConnection(_ peerConnection: RTCPeerConnection, didAdd rtpReceiver: RTCRtpReceiver, streams: [RTCMediaStream]) {
@@ -624,8 +649,22 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
     func peerConnection(_ peerConnection: RTCPeerConnection, didStartReceivingOn transceiver: RTCRtpTransceiver) {
         DispatchQueue.main.async { [weak self] in self?.receiveTrack(transceiver.receiver.track as? RTCVideoTrack) }
     }
-    func dataChannelDidChangeState(_ dataChannel: RTCDataChannel) {}
+    func dataChannelDidChangeState(_ dataChannel: RTCDataChannel) {
+        if dataChannel === voiceChannel || dataChannel.label == "voice-audio" {
+            let isOpen = dataChannel.readyState == .open
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.stopped else { return }
+                self.onVoiceChannelReady?(isOpen)
+            }
+        }
+    }
     func dataChannel(_ dataChannel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
+        if dataChannel === voiceChannel || dataChannel.label == "voice-audio" {
+            if !stopped, buffer.isBinary {
+                onVoiceAudioData?(buffer.data)
+            }
+            return
+        }
         guard buffer.data.count < 256, let text = String(data: buffer.data, encoding: .utf8) else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.stopped else { return }

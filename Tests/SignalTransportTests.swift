@@ -471,6 +471,157 @@ enum SignalTransportTests {
         print("PASS: H4 fast resume ticket, store, messages, and keepListenerAlive reconnect")
     }
 
+    static func testVoiceAudioProtocolAndRingBuffer() throws {
+        require(VoiceAudioConstants.rightCommandKeyCode == 54, "Right Command key code is 54")
+        require(VoiceAudioConstants.rightCommandDeviceMask == 0x10, "Right Command device mask is 0x10")
+        require(VoiceAudioConstants.rightCommandPressFlagsRaw == 0x100010, "Right Command press flags raw is 0x100010")
+        require(VoiceAudioConstants.virtualMicDeviceUID == "com.cabinw.kkremote.microphone.device", "virtual mic UID matches")
+        require(VoiceAudioConstants.virtualMicDeviceName == "KKRemote Microphone", "virtual mic name matches")
+        require(VoiceAudioConstants.defaultSampleRate == 48_000, "default sample rate is 48 kHz")
+        require(VoiceAudioConstants.packetFrameCount == 960, "packet frame count is 960")
+
+        // SignalMessage & WindowMessage round-trips
+        let voiceOffer = SignalMessage(type: "offer", session: "voice-s", voiceInputSupported: true)
+        let decodedOffer = try JSONDecoder().decode(SignalMessage.self, from: JSONEncoder().encode(voiceOffer))
+        require(decodedOffer.voiceInputSupported == true, "SignalMessage voiceInputSupported round-trips")
+        let legacyOffer = try JSONDecoder().decode(SignalMessage.self, from: Data(#"{"type":"offer","session":"old"}"#.utf8))
+        require(legacyOffer.voiceInputSupported == nil, "legacy SignalMessage has nil voiceInputSupported")
+
+        let startMsg = WindowMessage(action: "voiceStart", requestID: "v1", windowID: "w1", mediaSession: "m1", controlLease: "lease", voiceSampleRate: 48_000)
+        let decodedStart = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(startMsg))
+        require(decodedStart.action == "voiceStart" && decodedStart.voiceSampleRate == 48_000 && decodedStart.controlLease == "lease",
+                "voiceStart WindowMessage round-trips")
+
+        let stopMsg = WindowMessage(action: "voiceStop", requestID: "v2", windowID: "w1", mediaSession: "m1", controlLease: "lease")
+        let decodedStop = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(stopMsg))
+        require(decodedStop.action == "voiceStop", "voiceStop WindowMessage round-trips")
+
+        let stateMsg = WindowMessage(action: "voiceState", requestID: "v1", mediaSession: "m1", voiceActive: true, voiceMicInstalled: true, voiceSampleRate: 48_000)
+        let decodedState = try JSONDecoder().decode(WindowMessage.self, from: JSONEncoder().encode(stateMsg))
+        require(decodedState.action == "voiceState" && decodedState.voiceActive == true && decodedState.voiceMicInstalled == true && decodedState.voiceSampleRate == 48_000,
+                "voiceState WindowMessage round-trips")
+
+        let legacyWin = try JSONDecoder().decode(WindowMessage.self, from: Data(#"{"version":1,"action":"select","requestID":"old"}"#.utf8))
+        require(legacyWin.voiceActive == nil && legacyWin.voiceMicInstalled == nil && legacyWin.voiceSampleRate == nil,
+                "legacy WindowMessage decodes with nil voice fields")
+
+        // VoiceAudioPacket encode / decode / validation
+        let samples: [Int16] = (0..<960).map { Int16(($0 % 200) * 100 - 10_000) }
+        let encoded = VoiceAudioPacket.encode(samples: samples, sampleRate: 48_000, sequence: 42)
+        require(encoded.count == VoiceAudioPacket.headerBytes + 960 * 2, "packet size matches 12-byte header + PCM16")
+        require(encoded[0] == 0x4B && encoded[1] == 0x56 && encoded[2] == 1 && encoded[3] == 1, "KV header bytes are little-endian")
+        guard let decoded = VoiceAudioPacket.decode(encoded) else {
+            require(false, "valid VoiceAudioPacket must decode")
+            return
+        }
+        require(decoded.sampleRate == 48_000 && decoded.sequence == 42 && decoded.pcm16Data.count == 960 * 2,
+                "decoded VoiceAudioPacket preserves metadata and payload")
+
+        require(VoiceAudioPacket.decode(Data(count: 11)) == nil, "reject < 12 bytes")
+        require(VoiceAudioPacket.decode(encoded.prefix(12)) == nil, "reject empty payload")
+
+        var badMagic = encoded
+        badMagic[0] = 0x00
+        require(VoiceAudioPacket.decode(badMagic) == nil, "reject invalid magic")
+
+        var badVersion = encoded
+        badVersion[2] = 2
+        require(VoiceAudioPacket.decode(badVersion) == nil, "reject invalid version")
+
+        var badChannels = encoded
+        badChannels[3] = 2
+        require(VoiceAudioPacket.decode(badChannels) == nil, "reject channels != 1")
+
+        let lowRate = VoiceAudioPacket.encode(samples: [100, -100], sampleRate: 7_999, sequence: 1)
+        require(VoiceAudioPacket.decode(lowRate) == nil, "reject sampleRate < 8000")
+        let highRate = VoiceAudioPacket.encode(samples: [100, -100], sampleRate: 96_001, sequence: 1)
+        require(VoiceAudioPacket.decode(highRate) == nil, "reject sampleRate > 96000")
+
+        var oddPayload = encoded
+        oddPayload.append(0x01)
+        require(VoiceAudioPacket.decode(oddPayload) == nil, "reject odd payload byte count")
+
+        let tooMany = VoiceAudioPacket.encode(samples: [Int16](repeating: 1, count: 4_801), sampleRate: 48_000, sequence: 1)
+        require(VoiceAudioPacket.decode(tooMany) == nil, "reject > 4800 samples")
+
+        // normalizedRMS bounds and ordering
+        require(VoiceAudioPacket.normalizedRMS(int16Samples: []) == 0, "empty RMS is 0")
+        require(VoiceAudioPacket.normalizedRMS(int16Samples: [0, 0, 0, 0]) == 0, "silence RMS is 0")
+        let quietRMS = VoiceAudioPacket.normalizedRMS(int16Samples: [300, -300, 300, -300])
+        let loudRMS = VoiceAudioPacket.normalizedRMS(int16Samples: [10_000, -10_000, 10_000, -10_000])
+        let maxRMS = VoiceAudioPacket.normalizedRMS(int16Samples: [32_767, -32_768])
+        require(quietRMS > 0 && loudRMS > quietRMS && maxRMS <= 1.0 && maxRMS > 0.9, "normalizedRMS scales monotonically in 0...1")
+
+        // VoicePCMRingBuffer prefill, stereo duplication, resampling, cap clamp, underrun, reset
+        let ring = VoicePCMRingBuffer()
+        let firstHalf = VoiceAudioPacket.encode(samples: [Int16](repeating: 16_384, count: 960), sampleRate: 48_000, sequence: 0)
+        let firstPacket = VoiceAudioPacket.decode(firstHalf)!
+        ring.enqueue(int16Data: firstPacket.pcm16Data, sourceSampleRate: firstPacket.sampleRate)
+
+        var out = [Float](repeating: -1, count: 512 * 2)
+        out.withUnsafeMutableBufferPointer { buf in
+            ring.tryPopStereoInterleaved(into: buf.baseAddress!, frameCount: 512)
+        }
+        require(out.allSatisfy { $0 == 0 }, "ring buffer outputs silence during < 1920 prefill")
+
+        let secondHalf = VoiceAudioPacket.encode(samples: [Int16](repeating: 16_384, count: 960), sampleRate: 48_000, sequence: 1)
+        let secondPacket = VoiceAudioPacket.decode(secondHalf)!
+        ring.enqueue(int16Data: secondPacket.pcm16Data, sourceSampleRate: secondPacket.sampleRate)
+        require(ring.queuedSampleCount == 1_920, "prefill threshold reached at 1920 samples")
+
+        out.withUnsafeMutableBufferPointer { buf in
+            ring.tryPopStereoInterleaved(into: buf.baseAddress!, frameCount: 512)
+        }
+        require(abs(out[0] - 0.5) < 0.001 && out[0] == out[1] && out[1022] == out[1023],
+                "ring buffer duplicates mono sample to L/R stereo interleaved output")
+
+        // Drain remaining 1408 + trigger sustained underrun (>= 1920 frames)
+        var drain = [Float](repeating: 0, count: 4096 * 2)
+        drain.withUnsafeMutableBufferPointer { buf in
+            ring.tryPopStereoInterleaved(into: buf.baseAddress!, frameCount: 4096)
+        }
+        require(ring.queuedSampleCount == 0, "ring buffer drained")
+
+        // After sustained underrun, 960 samples should re-enter prefill
+        ring.enqueue(int16Data: firstPacket.pcm16Data, sourceSampleRate: 48_000)
+        out.withUnsafeMutableBufferPointer { buf in
+            ring.tryPopStereoInterleaved(into: buf.baseAddress!, frameCount: 512)
+        }
+        require(out.allSatisfy { $0 == 0 }, "ring buffer re-prefills after sustained underrun")
+
+        // Reset clears buffer and resets prefill state
+        ring.reset()
+        require(ring.queuedSampleCount == 0, "reset empties ring buffer")
+
+        // 44.1 kHz -> 48 kHz resampling
+        let samples44k = (0..<2_205).map { Int16(min(32_767, max(-32_768, ($0 % 100) * 200))) }
+        let pkt44k = VoiceAudioPacket.decode(VoiceAudioPacket.encode(samples: samples44k, sampleRate: 44_100, sequence: 1))!
+        ring.enqueue(int16Data: pkt44k.pcm16Data, sourceSampleRate: pkt44k.sampleRate)
+        require(ring.queuedSampleCount == 2_400, "44.1kHz 2205 samples resample to 2400 samples @ 48kHz")
+        out.withUnsafeMutableBufferPointer { buf in
+            ring.tryPopStereoInterleaved(into: buf.baseAddress!, frameCount: 512)
+        }
+        require(out[0] == out[1] && out.contains(where: { $0 != 0 }), "resampled audio pops as stereo")
+
+        // Max depth clamp (12,000 samples) drops oldest cleanly
+        ring.reset()
+        for batch in 0..<15 {
+            let val = Int16((batch + 1) * 1000)
+            let chunk = VoiceAudioPacket.encode(samples: [Int16](repeating: val, count: 1_000), sampleRate: 48_000, sequence: UInt32(batch))
+            let pkt = VoiceAudioPacket.decode(chunk)!
+            ring.enqueue(int16Data: pkt.pcm16Data, sourceSampleRate: 48_000)
+        }
+        require(ring.queuedSampleCount == 12_000, "ring buffer clamps queued depth to 12000 samples")
+        var headOut = [Float](repeating: 0, count: 4 * 2)
+        headOut.withUnsafeMutableBufferPointer { buf in
+            ring.tryPopStereoInterleaved(into: buf.baseAddress!, frameCount: 4)
+        }
+        let expectedHead = Float(4000) / 32_768.0 // batches 0..2 (3000 samples) dropped, batch 3 (val=4000) is oldest
+        require(abs(headOut[0] - expectedHead) < 0.001 && headOut[0] == headOut[1], "overflow drops oldest samples cleanly")
+
+        print("PASS: VoiceAudioPacket, VoicePCMRingBuffer, VoiceAudioConstants, and voice signaling")
+    }
+
     @MainActor static func main() throws {
         if CommandLine.arguments.contains("--capture-mini-pad-preview") {
             try MiniPadPreviewCaptureProbe.run()
@@ -481,6 +632,7 @@ enum SignalTransportTests {
         try testWallpaperProtocol()
         try testFrontmostMetadata()
         try testFastResumeProtocol()
+        try testVoiceAudioProtocolAndRingBuffer()
         let oldViewport=try JSONDecoder().decode(WindowViewport.self,from:Data(#"{"width":430,"height":873}"#.utf8))
         require(oldViewport.isValid && oldViewport.displayScale==nil,"legacy viewport remains valid")
         struct LegacyViewport:Decodable {let width:Double;let height:Double}

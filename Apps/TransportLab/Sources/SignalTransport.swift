@@ -23,6 +23,7 @@ struct SignalMessage: Codable {
     var windowKeyboard: Bool? = nil
     var miniPadControl: Bool? = nil
     var wallpaperSupported: Bool? = nil
+    var voiceInputSupported: Bool? = nil
     var hostDisplayName: String? = nil
     var fastResumeSupported: Bool? = nil
     var fastResumeTTLSeconds: Int? = nil

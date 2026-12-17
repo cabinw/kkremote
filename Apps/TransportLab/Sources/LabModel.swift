@@ -1,6 +1,9 @@
 import Foundation
 import WebRTC
 import Combine
+#if os(macOS)
+import AppKit
+#endif
 
 struct LabReport: Codable {
     let schemaVersion: Int
@@ -49,6 +52,18 @@ final class LabModel: ObservableObject {
     private var diagnosticDuration: Double?
     private var diagnosticStopTimer: Timer?
     init() {
+        #if os(macOS)
+        willTerminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            MainActor.assumeIsolated {
+                self.hostVoiceSession.forceCleanupOnDisconnect()
+            }
+        }
+        #endif
         #if os(iOS)
         let args = ProcessInfo.processInfo.arguments
         if let index = args.firstIndex(of: "--media-diagnostics-run"), index + 1 < args.count {
@@ -64,6 +79,14 @@ final class LabModel: ObservableObject {
                        let seconds = Double(args[i + 1]), (30...3600).contains(seconds) { diagnosticDuration = seconds }
                 } catch { print("MEDIA_DIAGNOSTICS_SETUP_FAILED") }
             }
+        }
+        #endif
+    }
+
+    deinit {
+        #if os(macOS)
+        if let willTerminateObserver {
+            NotificationCenter.default.removeObserver(willTerminateObserver)
         }
         #endif
     }
@@ -180,6 +203,12 @@ final class LabModel: ObservableObject {
     @Published private(set) var catalogLoading = false
     @Published private(set) var windowError: String?
     @Published private(set) var windowStatus = "连接后可查看远端窗口"
+    @Published private(set) var voiceInputSupported = false
+    @Published private(set) var voiceMicInstalledOnHost: Bool? = nil
+    @Published private(set) var remoteVoiceActive = false
+    @Published private(set) var remoteVoiceLevel: Double = 0
+    @Published private(set) var remoteVoiceError: String? = nil
+    @Published private(set) var hostVoiceActive = false
     #if os(macOS)
     private let windowCatalog = HostWindowCatalog()
     private let wallpaperProvider = HostWallpaperProvider()
@@ -192,6 +221,12 @@ final class LabModel: ObservableObject {
     private var hostControl: HostWindowControl?
     private let cursorTracker = HostCursorTracker()
     private var cursorMonitorTask: Task<Void, Never>?
+    private let hostVoiceSession = MacHostVoiceSession()
+    private var willTerminateObserver: NSObjectProtocol?
+    #elseif os(iOS)
+    private var voiceInputEngine: IOSVoiceInputEngine?
+    private var voiceOperationTask: Task<Void, Never>?
+    private var isStartingVoice = false
     #endif
 
     var preferredFrontmostWindow: RemoteWindow? {
@@ -436,6 +471,14 @@ final class LabModel: ObservableObject {
             hdr: activeHDR, sdrReceiver: sdrReceiver,
             traceDirectory: frameTraceDirectory)
         self.engine = engine
+        #if os(macOS)
+        if isHost {
+            let voiceSession = self.hostVoiceSession
+            engine.onVoiceAudioData = { data in
+                voiceSession.receiveAudioPacket(data)
+            }
+        }
+        #endif
         if keepDecodedPreview { engine.frameCounter.enablePreview() }
         engine.onSignal = { [weak self] original in
             guard let self, self.generation == token, self.engineGeneration == mediaToken else { return }
@@ -449,6 +492,7 @@ final class LabModel: ObservableObject {
                 message.windowKeyboard = self.enablesWindowControl
                 message.miniPadControl = self.enablesWindowControl
                 message.wallpaperSupported = self.sharesWallpaper
+                message.voiceInputSupported = self.enablesWindowControl ? true : nil
                 #if os(macOS)
                 message.hostDisplayName = self.localHostDisplayName
                 #endif
@@ -529,6 +573,7 @@ final class LabModel: ObservableObject {
             directKeyboardSupported = message.windowKeyboard == true
             miniPadControlSupported = message.miniPadControl == true
             wallpaperSupported = message.wallpaperSupported == true
+            voiceInputSupported = message.voiceInputSupported == true
             if let hostName = message.hostDisplayName, !hostName.isEmpty {
                 remoteHostDisplayName = hostName
             }
@@ -715,7 +760,18 @@ final class LabModel: ObservableObject {
             Task { @MainActor [weak self] in self?.cursorTracker.reset() }
         }
         displayPointer?.invalidate();displayPointer=nil;hostControl?.invalidate();hostControl=nil
+        if mode == "host" {
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { hostVoiceSession.forceCleanupOnDisconnect() }
+            } else {
+                Task { @MainActor [weak self] in self?.hostVoiceSession.forceCleanupOnDisconnect() }
+            }
+            hostVoiceActive = false
+        }
+        #elseif os(iOS)
+        stopIOSVoiceInputImmediately()
         #endif
+        remoteVoiceActive = false; remoteVoiceLevel = 0; remoteVoiceError = nil
         controlLease=nil;controlState=nil;controlError=nil;queuedInputs.removeAll();inputQueueCount=0
         inputPending.removeAll();inputTimers.values.forEach{$0.cancel()};inputTimers.removeAll();inputSequence=0
     }
@@ -875,6 +931,23 @@ final class LabModel: ObservableObject {
         case "wallpaper":
             if let jpeg = try? wallpaperAssembler.append(command) {
                 wallpaperJPEG = jpeg
+            }
+        case "voiceState":
+            if let installed = command.voiceMicInstalled {
+                voiceMicInstalledOnHost = installed
+            }
+            if let active = command.voiceActive {
+                remoteVoiceActive = active
+            }
+            if let err = command.error {
+                remoteVoiceError = err
+                #if os(iOS)
+                if !remoteVoiceActive {
+                    stopIOSVoiceInputImmediately()
+                }
+                #endif
+            } else if command.voiceActive == false {
+                remoteVoiceError = nil
             }
         case "resumed":
             guard isFastResuming || command.requestID == pendingResumeRequestID else { return }
@@ -1092,6 +1165,62 @@ final class LabModel: ObservableObject {
             viewerMediaStopped = true; finishWindowSwitch()
         case "wallpaper":
             sendHostWallpaperIfNeeded(force: true)
+        case "voiceStart":
+            guard enablesWindowControl else {
+                sendWindow(WindowMessage(
+                    action: "voiceState",
+                    requestID: command.requestID,
+                    mediaSession: expectedMediaSession,
+                    error: "Mac 端未开启键鼠与语音控制权限",
+                    voiceActive: false,
+                    voiceMicInstalled: MacVirtualMicDiscovery.isInstalled,
+                    voiceSampleRate: VoiceAudioConstants.defaultSampleRate
+                ))
+                return
+            }
+            if let lease = controlLease, let cmdLease = command.controlLease, cmdLease != lease {
+                sendWindow(WindowMessage(
+                    action: "voiceState",
+                    requestID: command.requestID,
+                    mediaSession: expectedMediaSession,
+                    error: "控制租约已失效，请重新选择窗口",
+                    voiceActive: false,
+                    voiceMicInstalled: MacVirtualMicDiscovery.isInstalled,
+                    voiceSampleRate: VoiceAudioConstants.defaultSampleRate
+                ))
+                return
+            }
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == token, self.running else { return }
+                let result = await self.hostVoiceSession.start()
+                guard self.generation == token, self.running else { return }
+                self.hostVoiceActive = result.active
+                self.sendWindow(WindowMessage(
+                    action: "voiceState",
+                    requestID: command.requestID,
+                    mediaSession: self.expectedMediaSession,
+                    error: result.error,
+                    voiceActive: result.active,
+                    voiceMicInstalled: result.micInstalled,
+                    voiceSampleRate: VoiceAudioConstants.defaultSampleRate
+                ))
+            }
+        case "voiceStop":
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == token else { return }
+                let result = await self.hostVoiceSession.stop(triggerToggle: true)
+                guard self.generation == token else { return }
+                self.hostVoiceActive = result.active
+                self.sendWindow(WindowMessage(
+                    action: "voiceState",
+                    requestID: command.requestID,
+                    mediaSession: self.expectedMediaSession,
+                    error: result.error,
+                    voiceActive: result.active,
+                    voiceMicInstalled: result.micInstalled,
+                    voiceSampleRate: VoiceAudioConstants.defaultSampleRate
+                ))
+            }
         case "suspend":
             guard fastResumeRetentionMinutes > 0 else { return }
             parkHostFastResumeSession()
@@ -1518,6 +1647,152 @@ final class LabModel: ObservableObject {
         }
     }
 
+    #if os(iOS)
+    func toggleRemoteVoiceInput() {
+        if remoteVoiceActive || isStartingVoice {
+            stopRemoteVoiceInput()
+        } else {
+            startRemoteVoiceInput()
+        }
+    }
+
+    func startRemoteVoiceInput() {
+        guard running, mode != "host" else { return }
+        guard voiceInputSupported else {
+            remoteVoiceError = "当前 Mac 主机暂不支持远端语音输入"
+            return
+        }
+        guard engine != nil else {
+            remoteVoiceError = "媒体通道尚未就绪，请先连接或选择窗口"
+            return
+        }
+        guard !remoteVoiceActive, !isStartingVoice else { return }
+
+        voiceOperationTask?.cancel()
+        stopIOSVoiceInputImmediately()
+        remoteVoiceError = nil
+        isStartingVoice = true
+
+        let token = generation
+        let media = expectedMediaSession
+        let windowID = selectedRemoteWindow?.id
+        let lease = controlLease
+
+        let voiceEngine = IOSVoiceInputEngine()
+        voiceEngine.onPacket = { [weak self] data in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == token, self.running else { return }
+                _ = self.engine?.sendVoiceAudio(data)
+            }
+        }
+        voiceEngine.onLevel = { [weak self] level in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == token, self.remoteVoiceActive else { return }
+                self.remoteVoiceLevel = level
+            }
+        }
+        voiceEngine.onError = { [weak self] message in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == token else { return }
+                self.remoteVoiceError = message
+            }
+        }
+        voiceInputEngine = voiceEngine
+
+        voiceOperationTask = Task { @MainActor [weak self] in
+            guard let self else {
+                voiceEngine.stop()
+                return
+            }
+            defer {
+                if self.generation == token {
+                    self.isStartingVoice = false
+                }
+            }
+            do {
+                try await voiceEngine.start()
+                guard !Task.isCancelled, self.generation == token, self.running, self.engine != nil else {
+                    voiceEngine.stop()
+                    if self.voiceInputEngine === voiceEngine {
+                        self.voiceInputEngine = nil
+                    }
+                    return
+                }
+                self.remoteVoiceActive = true
+                self.sendWindow(WindowMessage(
+                    action: "voiceStart",
+                    requestID: UUID().uuidString,
+                    windowID: windowID,
+                    mediaSession: media,
+                    controlLease: lease,
+                    voiceSampleRate: VoiceAudioConstants.defaultSampleRate
+                ))
+            } catch is CancellationError {
+                voiceEngine.stop()
+                if self.voiceInputEngine === voiceEngine {
+                    self.voiceInputEngine = nil
+                }
+            } catch {
+                voiceEngine.stop()
+                if self.voiceInputEngine === voiceEngine {
+                    self.voiceInputEngine = nil
+                }
+                if self.generation == token {
+                    self.remoteVoiceActive = false
+                    self.remoteVoiceLevel = 0
+                    self.remoteVoiceError = error.localizedDescription
+                }
+            }
+            if self.generation == token {
+                self.voiceOperationTask = nil
+            }
+        }
+    }
+
+    func stopRemoteVoiceInput() {
+        guard remoteVoiceActive || isStartingVoice || voiceInputEngine != nil || voiceOperationTask != nil else { return }
+        let wasActive = remoteVoiceActive
+        let hadEngine = voiceInputEngine != nil
+        voiceOperationTask?.cancel()
+        voiceOperationTask = nil
+        isStartingVoice = false
+
+        remoteVoiceActive = false
+        remoteVoiceLevel = 0
+
+        if wasActive || hadEngine {
+            sendWindow(WindowMessage(
+                action: "voiceStop",
+                requestID: UUID().uuidString,
+                windowID: selectedRemoteWindow?.id,
+                mediaSession: expectedMediaSession,
+                controlLease: controlLease
+            ))
+        }
+
+        guard let engineToFlush = voiceInputEngine else { return }
+        let token = generation
+        voiceOperationTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            engineToFlush.stop()
+            guard let self, self.generation == token else { return }
+            if self.voiceInputEngine === engineToFlush {
+                self.voiceInputEngine = nil
+            }
+            self.voiceOperationTask = nil
+        }
+    }
+
+    private func stopIOSVoiceInputImmediately() {
+        voiceOperationTask?.cancel()
+        voiceOperationTask = nil
+        isStartingVoice = false
+        voiceInputEngine?.stop()
+        voiceInputEngine = nil
+        remoteVoiceLevel = 0
+    }
+    #endif
+
     func stop() {
         #if os(macOS)
         dockCatalogMonitor?.cancel(); dockCatalogMonitor = nil
@@ -1532,6 +1807,8 @@ final class LabModel: ObservableObject {
         }
         #endif
         resetControl();windowControlSupported=false;directKeyboardSupported=false;miniPadControlSupported=false
+        voiceInputSupported = false; voiceMicInstalledOnHost = nil; hostVoiceActive = false
+        remoteVoiceActive = false; remoteVoiceLevel = 0; remoteVoiceError = nil
         if running, let diagnosticRunDirectory {
             exportReport(to: diagnosticRunDirectory.appendingPathComponent(mode == "host" ? "host.json" : "viewer.json"))
         }

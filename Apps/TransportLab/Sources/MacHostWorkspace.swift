@@ -49,6 +49,8 @@ struct MacHostWorkspace: View {
 
     @State private var screenCaptureGranted = CGPreflightScreenCaptureAccess()
     @State private var accessibilityGranted = AXIsProcessTrusted()
+    @State private var virtualMicInstalled = MacVirtualMicDiscovery.isInstalled
+    @State private var copiedInstallCommand = false
     @State private var endpointHints: [String] = []
     @State private var customPairingKey = ""
     @State private var showPairingKey = false
@@ -119,12 +121,37 @@ struct MacHostWorkspace: View {
                     granted: accessibilityGranted,
                     settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
                 )
+                Divider().frame(height: 24)
+                virtualMicBadge
                 Spacer()
                 Button("刷新权限") {
                     refreshPermissions()
                 }
             }
             .padding(6)
+        }
+    }
+
+    private var virtualMicBadge: some View {
+        HStack(spacing: 8) {
+            Image(systemName: virtualMicInstalled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(virtualMicInstalled ? .green : .orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("虚拟麦克风").font(.subheadline.weight(.medium))
+                Text(virtualMicInstalled ? "已安装" : "未安装")
+                    .font(.caption)
+                    .foregroundStyle(virtualMicInstalled ? Color.secondary : Color.orange)
+            }
+            if !virtualMicInstalled {
+                Button("安装驱动") {
+                    installVirtualMicDriver()
+                }
+                .controlSize(.small)
+                Button(copiedInstallCommand ? "已复制" : "复制命令") {
+                    copyVirtualMicInstallCommand()
+                }
+                .controlSize(.small)
+            }
         }
     }
 
@@ -326,6 +353,14 @@ struct MacHostWorkspace: View {
                     "壁纸状态",
                     sharesWallpaper ? model.hostWallpaperStatus : "未启用壁纸共享"
                 )
+                statusRow(
+                    "豆包语音输入",
+                    model.hostVoiceActive
+                        ? "正在接收 iPhone 语音（右 Command 已触发）"
+                        : (virtualMicInstalled
+                            ? (enablesWindowControl ? "已就绪 · 等待远端触发" : "未允许远端操控")
+                            : "未安装虚拟麦克风")
+                )
                 Text("断开或空闲只结束串流，不会锁定 Mac")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -385,6 +420,31 @@ struct MacHostWorkspace: View {
     private func refreshPermissions() {
         screenCaptureGranted = CGPreflightScreenCaptureAccess()
         accessibilityGranted = AXIsProcessTrusted()
+        virtualMicInstalled = MacVirtualMicDiscovery.isInstalled
+    }
+
+    private func installVirtualMicDriver() {
+        if let pkgURL = MacVirtualMicDiscovery.bundledInstallerPackageURL {
+            NSWorkspace.shared.open(pkgURL)
+        } else {
+            copyVirtualMicInstallCommand()
+        }
+    }
+
+    private func copyVirtualMicInstallCommand() {
+        let command: String
+        if let pkgURL = MacVirtualMicDiscovery.bundledInstallerPackageURL {
+            let escapedPath = pkgURL.path.replacingOccurrences(of: "\"", with: "\\\"")
+            command = "sudo installer -pkg \"\(escapedPath)\" -target /"
+        } else {
+            command = "sudo bash scripts/install-virtual-mic.sh"
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(command, forType: .string)
+        copiedInstallCommand = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            copiedInstallCommand = false
+        }
     }
 
     private static func bundledDefaultPairingCode() -> String? {
