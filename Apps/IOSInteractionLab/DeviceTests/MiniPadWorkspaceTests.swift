@@ -303,7 +303,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
         pending.name = "Mini Pad keyboard and connection grid"
         pending.lifetime = .keepAlways
         add(pending)
-        expectInputAreaBetweenDockAndShortcuts()
+        expectInputAreaBetweenDockAndShortcuts(verifyDockToggle: false)
         let padShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         padShot.name = "Mini Pad connecting with trackpad"
         padShot.lifetime = .keepAlways
@@ -340,6 +340,7 @@ final class MiniPadWorkspaceTests: XCTestCase {
         app.buttons["Connect"].tap()
         expectDirectEntrance()
         XCTAssertTrue(app.buttons["miniPadKey-q"].exists)
+        expectCompactControlBars(verifyDockToggle: true)
     }
 
     /// The isolated loopback Host delays its desktop catalog, then supplies the real selection and thumbnail.
