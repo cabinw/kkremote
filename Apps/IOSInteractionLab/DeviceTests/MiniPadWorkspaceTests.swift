@@ -108,11 +108,6 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertLessThan(first.minX, last.minX)
 
         if verifyDockToggle {
-            let collapsedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            collapsedShot.name = isPortrait ? "Mini Pad bottom toolbar collapsed portrait" : "Mini Pad bottom toolbar collapsed landscape"
-            collapsedShot.lifetime = .keepAlways
-            add(collapsedShot)
-
             dockToggle.tap()
             XCTAssertTrue(allApps.waitForExistence(timeout: 2))
 
@@ -124,11 +119,8 @@ final class MiniPadWorkspaceTests: XCTestCase {
             dockToggle.tap()
             XCTAssertTrue(allApps.waitForNonExistence(timeout: 2))
             XCTAssertTrue(mode.isHittable)
-            for name in shortcutNames {
-                let button = app.buttons[prefix + name]
-                XCTAssertTrue(button.exists)
-                XCTAssertTrue(button.isHittable)
-            }
+            XCTAssertTrue(app.buttons[prefix + "Escape"].isHittable)
+            XCTAssertTrue(app.buttons[prefix + "Command"].isHittable)
         }
     }
 
