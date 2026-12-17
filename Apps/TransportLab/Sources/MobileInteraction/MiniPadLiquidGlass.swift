@@ -20,10 +20,10 @@ extension View {
     @ViewBuilder
     func miniPadClearGlass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
         if #available(iOS 26, *) {
-            glassEffect(interactive ? Glass.clear.interactive() : Glass.clear, in: shape)
+            glassEffect(interactive ? Glass.regular.interactive() : Glass.regular, in: shape)
         } else {
-            background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(.white.opacity(0.35), lineWidth: 0.5))
+            background(.regularMaterial, in: shape)
+                .overlay(shape.stroke(.white.opacity(0.42), lineWidth: 0.6))
         }
     }
 }

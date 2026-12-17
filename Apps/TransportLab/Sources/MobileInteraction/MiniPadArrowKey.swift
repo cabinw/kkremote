@@ -29,7 +29,7 @@ struct MiniPadArrowButton: View {
             Group {
                 if useSystemArrowIcon {
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 17, weight: .medium))
+                        .font(.system(size: 17, weight: .semibold))
                 } else {
                     Text(verbatim: defaultDirection.symbol)
                         .font(.system(size: isCompact ? 14 : 15, weight: .medium))

@@ -637,6 +637,13 @@ struct MiniPadWorkspace<Video: View>: View {
                     id: "miniPadOuterDictate",
                     action: triggerVoiceInput
                 )
+                .background {
+                    if model.remoteVoiceActive {
+                        Circle()
+                            .fill(Color.red.opacity(0.18))
+                            .frame(width: 34, height: 34)
+                    }
+                }
                 railDivider
                 railButton(icon: "rectangle.split.2x1", label: "展开触控板", id: "miniPadExpandTrackpad") {
                     withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
@@ -655,7 +662,7 @@ struct MiniPadWorkspace<Video: View>: View {
                 MiniPadArrowButton(
                     defaultDirection: .right,
                     width: 46,
-                    height: 42,
+                    height: 40,
                     isCompact: false,
                     showsCapsuleChrome: false,
                     useSystemArrowIcon: true,
@@ -667,6 +674,11 @@ struct MiniPadWorkspace<Video: View>: View {
                     },
                     onFlowerChange: { arrowFlowerState = $0 }
                 )
+                railDivider
+                railButton(icon: "return.left", label: "回车", id: "miniPadOuterReturn") {
+                    MiniPadKeyboardFeedback.shared.play(.modifier)
+                    key("return", [])
+                }
             }
             .padding(2)
             .frame(width: 50)
@@ -677,7 +689,7 @@ struct MiniPadWorkspace<Video: View>: View {
                 showingAllApps = true
             } label: {
                 Image(systemName: "square.grid.3x3")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 50, height: 50)
                     .contentShape(Circle())
@@ -694,9 +706,9 @@ struct MiniPadWorkspace<Video: View>: View {
                     handleStickyTap("cmd")
                 } label: {
                     Text(verbatim: "⌘")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(cmdActive ? Color.accentColor : Color.primary)
-                        .frame(width: 46, height: 42)
+                        .frame(width: 46, height: 40)
                         .background {
                             if cmdActive {
                                 Circle().fill(Color.accentColor.opacity(0.22))
@@ -742,9 +754,9 @@ struct MiniPadWorkspace<Video: View>: View {
     private func railButton(icon: String, label: String, tint: Color = .primary, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 46, height: 42)
+                .frame(width: 46, height: 40)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -754,7 +766,7 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private var railDivider: some View {
         Rectangle()
-            .fill(.primary.opacity(0.16))
+            .fill(.primary.opacity(0.18))
             .frame(width: 24, height: 0.5)
     }
 
@@ -916,10 +928,9 @@ struct MiniPadWorkspace<Video: View>: View {
             : max(80, metrics.panelRect.minY - 26)
         let resolvedVoiceY = queuedKeyCount > 0 ? max(80, voiceAnchorY - 40) : voiceAnchorY
         if model.remoteVoiceActive {
-            MiniPadVoiceActivePill(level: model.remoteVoiceLevel)
+            MiniPadVoiceActivePill(level: model.remoteVoiceLevel, onStop: { model.stopRemoteVoiceInput() })
                 .position(x: metrics.screenSize.width / 2, y: resolvedVoiceY)
-                .allowsHitTesting(false)
-                .transition(.opacity)
+                .transition(.scale(scale: reduceMotion ? 1 : 0.92).combined(with: .opacity))
         } else if let voiceErr = visibleVoiceError {
             MiniPadVoiceErrorPill(message: voiceErr, maxWidth: min(metrics.screenSize.width - 32, 420))
                 .position(x: metrics.screenSize.width / 2, y: resolvedVoiceY)
@@ -1353,47 +1364,69 @@ struct MiniPadWorkspace<Video: View>: View {
 
 private struct MiniPadVoiceActivePill: View {
     let level: Double
+    var onStop: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
+
+    private static let barCount = 9
+    private static let envelope: [Double] = [0.34, 0.52, 0.72, 0.90, 1.0, 0.90, 0.72, 0.52, 0.34]
+    private static let barGradient = LinearGradient(
+        colors: [
+            Color(red: 0.36, green: 0.84, blue: 1.0),
+            Color(red: 0.44, green: 0.56, blue: 1.0),
+            Color(red: 0.98, green: 0.42, blue: 0.58)
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
 
     var body: some View {
         let clamped = min(1, max(0, level))
-        let weights: [Double] = [0.65, 1.0, 0.78]
-        HStack(spacing: 8) {
-            Circle()
-                .fill(Color(red: 1.0, green: 0.28, blue: 0.30))
-                .frame(width: 8, height: 8)
-                .scaleEffect(pulse && !reduceMotion ? 1.25 : 0.88)
-                .opacity(pulse && !reduceMotion ? 1.0 : 0.65)
-                .shadow(color: .red.opacity(0.65), radius: 4)
-                .onAppear {
-                    guard !reduceMotion else { return }
-                    withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
-                        pulse = true
+        Button(action: onStop) {
+            TimelineView(.animation(paused: reduceMotion)) { timeline in
+                let t = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+                let rippleA = reduceMotion ? 0.0 : (t * 0.65).truncatingRemainder(dividingBy: 1.0)
+                let rippleB = reduceMotion ? 0.0 : (t * 0.65 + 0.5).truncatingRemainder(dividingBy: 1.0)
+                let energy = 0.25 + 0.75 * pow(clamped, 0.68)
+
+                ZStack {
+                    if !reduceMotion {
+                        rippleHalo(progress: rippleA, energy: energy)
+                        rippleHalo(progress: rippleB, energy: energy)
                     }
-                }
 
-            Text(verbatim: "豆包语音输入中 · 再按麦克风结束")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-
-            HStack(spacing: 2.5) {
-                ForEach(0..<3, id: \.self) { index in
-                    let barHeight = 4.0 + 10.0 * min(1, clamped * weights[index])
-                    Capsule()
-                        .fill(.white.opacity(0.90))
-                        .frame(width: 2.5, height: barHeight)
+                    HStack(spacing: 4) {
+                        ForEach(0..<Self.barCount, id: \.self) { index in
+                            let phase = Double(index) * 0.68 - t * 5.2
+                            let wave = reduceMotion
+                                ? 0.55
+                                : 0.5 + 0.34 * sin(phase) + 0.16 * cos(phase * 1.7 + Double(index))
+                            let amplitude = Self.envelope[index] * (0.30 + 0.70 * energy) * max(0.22, wave)
+                            let barHeight = 5.0 + 19.0 * min(1, amplitude)
+                            Capsule()
+                                .fill(Self.barGradient)
+                                .frame(width: 3, height: barHeight)
+                        }
+                    }
+                    .frame(height: 24)
+                    .padding(.horizontal, 16)
+                    .frame(height: 38)
+                    .miniPadClearGlass(Capsule(), interactive: true)
+                    .shadow(color: Color(red: 0.36, green: 0.68, blue: 1.0).opacity(0.22 + 0.18 * energy), radius: 10, y: 2)
                 }
             }
-            .frame(height: 14)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: clamped)
         }
-        .padding(.horizontal, 14)
-        .frame(height: 34)
-        .miniPadGlass(Capsule())
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .accessibilityLabel("正在语音输入，轻点结束")
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("miniPadVoiceActivePill")
+    }
+
+    private func rippleHalo(progress: Double, energy: Double) -> some View {
+        Capsule()
+            .stroke(Self.barGradient.opacity((1.0 - progress) * (0.28 + 0.22 * energy)), lineWidth: 1.4)
+            .frame(width: 96, height: 38)
+            .scaleEffect(x: 1.0 + progress * 0.30, y: 1.0 + progress * 0.42)
+            .allowsHitTesting(false)
     }
 }
 
