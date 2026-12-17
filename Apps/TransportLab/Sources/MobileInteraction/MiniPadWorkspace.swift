@@ -54,6 +54,7 @@ struct MiniPadWorkspace<Video: View>: View {
     @State private var showingSessionPanel = false
     @State private var showingAllApps = false
     @State private var activeDesktopDockKey: String?
+    @State private var visibleVoiceError: String? = nil
 
     private struct Draft: Identifiable {
         let id = UUID()
@@ -276,6 +277,7 @@ struct MiniPadWorkspace<Video: View>: View {
                 panelCollapsed = false
                 outerCollapsed = true
                 dockExpanded = false
+                visibleVoiceError = nil
             }
         }
         .onChange(of: isRecovering) { _, recovering in
@@ -343,7 +345,27 @@ struct MiniPadWorkspace<Video: View>: View {
             if phase == .background {
                 draft = nil
                 arrowFlowerState = nil
+                if model.remoteVoiceActive {
+                    model.stopRemoteVoiceInput()
+                }
             }
+        }
+        .onChange(of: model.remoteVoiceError) { _, newError in
+            visibleVoiceError = newError
+        }
+        .onChange(of: model.remoteVoiceActive) { _, active in
+            if active {
+                visibleVoiceError = nil
+            }
+        }
+        .task(id: visibleVoiceError) {
+            guard visibleVoiceError != nil else { return }
+            do {
+                try await Task.sleep(for: .seconds(4))
+            } catch {
+                return
+            }
+            visibleVoiceError = nil
         }
     }
 
@@ -596,9 +618,13 @@ struct MiniPadWorkspace<Video: View>: View {
         let rail = VStack(spacing: 10) {
             // Group 1: Dictation / Trackpad / Keyboard
             VStack(spacing: 0) {
-                railButton(icon: "mic", label: "听写", id: "miniPadOuterDictate") {
-                    openDraft(true)
-                }
+                railButton(
+                    icon: model.remoteVoiceActive ? "mic.fill" : "mic",
+                    label: model.remoteVoiceActive ? "停止电脑语音输入" : "电脑语音输入",
+                    tint: model.remoteVoiceActive ? .red : .white,
+                    id: "miniPadOuterDictate",
+                    action: triggerVoiceInput
+                )
                 railDivider
                 railButton(icon: "rectangle.split.2x1", label: "展开触控板", id: "miniPadExpandTrackpad") {
                     withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
@@ -685,11 +711,11 @@ struct MiniPadWorkspace<Video: View>: View {
         .frame(width: screenSize.width, height: screenSize.height)
     }
 
-    private func railButton(icon: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+    private func railButton(icon: String, label: String, tint: Color = .white, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(tint)
                 .frame(width: 46, height: 42)
                 .contentShape(Rectangle())
         }
@@ -739,8 +765,10 @@ struct MiniPadWorkspace<Video: View>: View {
                     onKey: key,
                     onText: text,
                     onSystemInput: { openDraft(false) },
-                    onDictate: { openDraft(true) },
-                    onSwitchInputSource: { _ = model.sendMiniPadShortcut("inputSource") }
+                    onDictate: triggerVoiceInput,
+                    onSwitchInputSource: { _ = model.sendMiniPadShortcut("inputSource") },
+                    voiceActive: model.remoteVoiceActive,
+                    voiceLevel: model.remoteVoiceLevel
                 )
                 .frame(width: metrics.rowsRect.width, height: metrics.rowsRect.height)
                 .offset(x: metrics.rowsRect.minX, y: metrics.rowsRect.minY)
@@ -851,6 +879,22 @@ struct MiniPadWorkspace<Video: View>: View {
                 : (metrics.panelRect.minY - 24)
             MiniPadQueuedKeysPill(count: queuedKeyCount)
                 .position(x: metrics.screenSize.width / 2, y: max(80, anchorY))
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
+
+        let voiceAnchorY = activeCollapsed
+            ? (metrics.screenSize.height - max(14, safeBottom) - 74)
+            : max(80, metrics.panelRect.minY - 26)
+        let resolvedVoiceY = queuedKeyCount > 0 ? max(80, voiceAnchorY - 40) : voiceAnchorY
+        if model.remoteVoiceActive {
+            MiniPadVoiceActivePill(level: model.remoteVoiceLevel)
+                .position(x: metrics.screenSize.width / 2, y: resolvedVoiceY)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        } else if let voiceErr = visibleVoiceError {
+            MiniPadVoiceErrorPill(message: voiceErr, maxWidth: min(metrics.screenSize.width - 32, 420))
+                .position(x: metrics.screenSize.width / 2, y: resolvedVoiceY)
                 .allowsHitTesting(false)
                 .transition(.opacity)
         }
@@ -1116,6 +1160,14 @@ struct MiniPadWorkspace<Video: View>: View {
         stickyModifiers.toggleLock(modifier)
     }
 
+    private func triggerVoiceInput() {
+        if model.voiceInputSupported && controllable {
+            model.toggleRemoteVoiceInput()
+        } else {
+            openDraft(true)
+        }
+    }
+
     private func openDraft(_ dictation: Bool) {
         guard controllable else { return }
         draft = Draft(dictation: dictation, lease: lease, source: sourceID)
@@ -1257,6 +1309,94 @@ struct MiniPadWorkspace<Video: View>: View {
             .compactMap { $0 as? UIWindowScene }
             .first?.windows.first?.safeAreaInsets
         ?? .zero
+    }
+}
+
+private struct MiniPadVoiceActivePill: View {
+    let level: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+
+    var body: some View {
+        let clamped = min(1, max(0, level))
+        let weights: [Double] = [0.65, 1.0, 0.78]
+        HStack(spacing: 8) {
+            Circle()
+                .fill(Color(red: 1.0, green: 0.28, blue: 0.30))
+                .frame(width: 8, height: 8)
+                .scaleEffect(pulse && !reduceMotion ? 1.25 : 0.88)
+                .opacity(pulse && !reduceMotion ? 1.0 : 0.65)
+                .shadow(color: .red.opacity(0.65), radius: 4)
+                .onAppear {
+                    guard !reduceMotion else { return }
+                    withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                        pulse = true
+                    }
+                }
+
+            Text(verbatim: "豆包语音输入中 · 再按麦克风结束")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+
+            HStack(spacing: 2.5) {
+                ForEach(0..<3, id: \.self) { index in
+                    let barHeight = 4.0 + 10.0 * min(1, clamped * weights[index])
+                    Capsule()
+                        .fill(.white.opacity(0.90))
+                        .frame(width: 2.5, height: barHeight)
+                }
+            }
+            .frame(height: 14)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: clamped)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 34)
+        .miniPadGlass(Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("miniPadVoiceActivePill")
+    }
+}
+
+private struct MiniPadVoiceErrorPill: View {
+    let message: String
+    let maxWidth: CGFloat
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.28))
+            Text(verbatim: message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .frame(minHeight: 34)
+        .miniPadGlass(Capsule())
+        .overlay {
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.90, green: 0.22, blue: 0.20).opacity(0.20),
+                            Color(red: 0.75, green: 0.14, blue: 0.14).opacity(0.16)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .allowsHitTesting(false)
+            Capsule()
+                .strokeBorder(Color(red: 1.0, green: 0.56, blue: 0.28).opacity(0.45), lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
+        .frame(maxWidth: maxWidth)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("miniPadVoiceErrorPill")
     }
 }
 #endif

@@ -34,6 +34,7 @@ private struct MiniPadKeyStyle: ButtonStyle {
         case standard
         case function
         case primary
+        case voiceActive
     }
 
     var icon: String?
@@ -76,6 +77,8 @@ private struct MiniPadKeyCapContent: View {
             switch kind {
             case .primary:
                 return [Color(red: 0.36, green: 0.68, blue: 1.0), Color(red: 0.24, green: 0.54, blue: 0.96)]
+            case .voiceActive:
+                return [Color(red: 1.0, green: 0.36, blue: 0.38), Color(red: 0.88, green: 0.18, blue: 0.22)]
             case .standard, .function:
                 return [.white.opacity(0.40), .white.opacity(0.28)]
             }
@@ -87,6 +90,8 @@ private struct MiniPadKeyCapContent: View {
             return [.white.opacity(0.10), .white.opacity(0.06)]
         case .primary:
             return [Color(red: 0.294, green: 0.616, blue: 1.0), Color(red: 0.184, green: 0.482, blue: 0.941)]
+        case .voiceActive:
+            return [Color(red: 0.96, green: 0.25, blue: 0.28), Color(red: 0.80, green: 0.12, blue: 0.16)]
         }
     }
 
@@ -94,7 +99,7 @@ private struct MiniPadKeyCapContent: View {
         switch kind {
         case .standard: return 0.35
         case .function: return 0.22
-        case .primary: return 0.50
+        case .primary, .voiceActive: return 0.50
         }
     }
 
@@ -937,6 +942,8 @@ struct MiniPadKeyboard: View {
     var onSystemInput: () -> Void
     var onDictate: () -> Void
     var onSwitchInputSource: () -> Void = {}
+    var voiceActive: Bool = false
+    var voiceLevel: Double = 0
 
     private enum Layer { case letters, numbers, symbols }
     private enum Shift { case off, once, locked }
@@ -993,8 +1000,20 @@ struct MiniPadKeyboard: View {
                 .position(x: (108 + 51.0 / 2) * sx, y: (191.3 + 24.75) * sy)
                 cap("", id: "Space", size: 20, width: 333, x: 168, y: 191.3,
                     sx: sx, sy: sy, scale: scale, kind: .standard) { onKey(" ", []) }
-                cap("Dictate", icon: "mic", id: "Dictate", size: 22, width: 51,
-                    x: 510, y: 191.3, sx: sx, sy: sy, scale: scale, kind: .function, action: onDictate)
+                cap(voiceActive ? "停止电脑语音输入" : "电脑语音输入",
+                    icon: voiceActive ? "mic.fill" : "mic",
+                    id: "Dictate",
+                    size: 22,
+                    width: 51,
+                    x: 510,
+                    y: 191.3,
+                    sx: sx,
+                    sy: sy,
+                    scale: scale,
+                    kind: voiceActive ? .voiceActive : .function,
+                    accessibilityLabel: voiceActive ? "停止电脑语音输入" : "电脑语音输入",
+                    voiceGlowLevel: voiceActive ? voiceLevel : nil,
+                    action: onDictate)
                 cap("Return", icon: "return.left", id: "Return", size: 22, width: 81, x: 570,
                     y: 191.3, sx: sx, sy: sy, scale: scale, kind: .primary) { onKey("return", []) }
             }
@@ -1007,14 +1026,23 @@ struct MiniPadKeyboard: View {
                      x: CGFloat, y: CGFloat, sx: CGFloat, sy: CGFloat, scale: CGFloat,
                      kind: MiniPadKeyStyle.Kind = .standard,
                      feedbackKind: MiniPadKeyboardFeedback.KeyKind? = nil,
+                     accessibilityLabel: String? = nil,
+                     voiceGlowLevel: Double? = nil,
                      action: @escaping () -> Void) -> some View {
         let resolvedFeedback = feedbackKind ?? (kind == .standard ? .character : .modifier)
         return Button(title, action: action)
             .buttonStyle(MiniPadKeyStyle(icon: icon, title: title, fontSize: size * scale, capHeight: 49.5 * sy,
                 radius: 12 * scale, kind: kind, showsLanguage: id == "Space", feedbackKind: resolvedFeedback))
             .frame(width: width * sx, height: 49.5 * sy)
+            .overlay {
+                if let voiceGlowLevel {
+                    RoundedRectangle(cornerRadius: 12 * scale, style: .continuous)
+                        .strokeBorder(Color.red.opacity(0.45 + 0.45 * min(1, max(0, voiceGlowLevel))), lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
+            }
             .position(x: (x + width / 2) * sx, y: (y + 24.75) * sy)
-            .accessibilityLabel(icon == nil && !title.isEmpty ? title : id)
+            .accessibilityLabel(accessibilityLabel ?? (icon == nil && !title.isEmpty ? title : id))
             .accessibilityIdentifier("miniPadKey-\(id)")
     }
 

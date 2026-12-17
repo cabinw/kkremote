@@ -37,6 +37,7 @@
 		3E81823C820844EB7F131CBB /* MiniPadSessionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21D942EC8A12B7B850189FE /* MiniPadSessionPanel.swift */; };
 		43047BF2507DB56BB0705268 /* LabCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E121061760F554354AB40CB3 /* LabCLI.swift */; };
 		43ED559B591E819B18100A02 /* IOSLabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A879DD5A3D870A874DF66A27 /* IOSLabView.swift */; };
+		475020CA8B8B4F26E9221270 /* VoiceAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC63BF843BEE08B5A56D7589 /* VoiceAudio.swift */; };
 		48576D9259F83550C5C97882 /* MiniPadKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */; };
 		49E7ED9DDC03729340AD423E /* LabApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D6D3B59DA9FC7C09A7BC10 /* LabApp.swift */; };
 		4A9D3E7931F35752CB5040CA /* ReceiverTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEBF5167580FAEF75E548F37 /* ReceiverTelemetry.swift */; };
@@ -62,6 +63,7 @@
 		6F295D9D8BC8DE203261DFBA /* WindowSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D807576E725D697F6EDB9D11 /* WindowSession.swift */; };
 		704737AB04D63DF4DEF6A5D6 /* SignalTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9294C4C27F90B30E8333335 /* SignalTransport.swift */; };
 		71380AF0D69C7CFE28F1A683 /* MiniPadResumeQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = E921639A818C8286A6924FD2 /* MiniPadResumeQueue.swift */; };
+		71F20B75B25B1C95853EE01D /* VoiceAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC63BF843BEE08B5A56D7589 /* VoiceAudio.swift */; };
 		723E87B0BD329EEE9CFF5706 /* SDKDropDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C017CA04EF0234BC6F74E044 /* SDKDropDiagnostics.swift */; };
 		74D8047E121DC9CC9B0ACDC3 /* HDRTestPattern.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5E1B9B9465A540A5A60935 /* HDRTestPattern.swift */; };
 		7548621DF487D8F93C08AC97 /* ResourceTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 471571BF3DBA878589225EA8 /* ResourceTelemetry.swift */; };
@@ -205,6 +207,7 @@
 		AC89DE1484D683E8F558EC2E /* LabHostKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabHostKey.swift; sourceTree = "<group>"; };
 		B803EFD91995BFC401600592 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B80D9E9325DE89BCE622B6AB /* MobileInteractionSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileInteractionSession.swift; sourceTree = "<group>"; };
+		BC63BF843BEE08B5A56D7589 /* VoiceAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceAudio.swift; sourceTree = "<group>"; };
 		BEBF5167580FAEF75E548F37 /* ReceiverTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiverTelemetry.swift; sourceTree = "<group>"; };
 		C017CA04EF0234BC6F74E044 /* SDKDropDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SDKDropDiagnostics.swift; sourceTree = "<group>"; };
 		C65695D1A3788766F974BD5F /* MiniPadConnectionGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadConnectionGrid.swift; sourceTree = "<group>"; };
@@ -296,6 +299,7 @@
 				6D315A4735594B08A7C94F94 /* TestPattern.swift */,
 				34C93B3564E3CB5A3783A885 /* TransportImpairment.swift */,
 				A73AC09084EC4DCACFC2F256 /* UDPSocket.swift */,
+				BC63BF843BEE08B5A56D7589 /* VoiceAudio.swift */,
 				48CAAFAAFE8C6DE9642FA41E /* WebRTCRuntime.swift */,
 				E86AFCBC1B64C3DDF9CEDD11 /* WindowCaptureSource.swift */,
 				A7F2AAF630056CFA52DD9771 /* WindowControl.swift */,
@@ -547,6 +551,7 @@
 				F5DF8AE699917081CCC5D828 /* TransportImpairment.swift in Sources */,
 				24C0DB100F476E243B328208 /* UDPSocket.swift in Sources */,
 				4E1FF87AAF5319CD7503BEB5 /* ViewportGeometry.swift in Sources */,
+				71F20B75B25B1C95853EE01D /* VoiceAudio.swift in Sources */,
 				FBD13332303D66068EC64CF9 /* WebRTCRuntime.swift in Sources */,
 				FE80C38FC3A575DE6BBDF3FD /* WindowCaptureSource.swift in Sources */,
 				DCBA75A17C389A1FFC7937CF /* WindowColorSampler.swift in Sources */,
@@ -618,6 +623,7 @@
 				5F161A6446A399A95CB3E96F /* TransportImpairment.swift in Sources */,
 				6634475ABA384F983C9AB7D8 /* UDPSocket.swift in Sources */,
 				E36AE0383FC870CE8BE5C3FB /* ViewportGeometry.swift in Sources */,
+				475020CA8B8B4F26E9221270 /* VoiceAudio.swift in Sources */,
 				29F1B2AF35A98D6C86B94325 /* WebRTCRuntime.swift in Sources */,
 				EE91B696FAD67B3A7A6B0669 /* WindowCaptureSource.swift in Sources */,
 				AE51986B61730D5E56612616 /* WindowColorSampler.swift in Sources */,

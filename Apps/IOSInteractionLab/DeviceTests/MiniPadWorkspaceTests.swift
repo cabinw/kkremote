@@ -138,9 +138,11 @@ final class MiniPadWorkspaceTests: XCTestCase {
         let q = app.buttons["miniPadKey-q"]
         let space = app.buttons["miniPadKey-Space"]
         let ret = app.buttons["miniPadKey-Return"]
+        let dictate = app.buttons["miniPadKey-Dictate"]
         XCTAssertTrue(q.waitForExistence(timeout: 3))
         XCTAssertTrue(space.exists)
         XCTAssertTrue(ret.exists)
+        XCTAssertTrue(dictate.exists && dictate.isHittable)
 
         XCTAssertEqual(q.frame.minX, 18.0 * sx, accuracy: 1.5)
         XCTAssertEqual(q.frame.width, 55.0 * sx, accuracy: 1.5)

@@ -23,7 +23,7 @@
 	<key>KKRemoteDefaultPairingCode</key>
 	<string>$(KKREMOTE_DEFAULT_PAIRING_CODE)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Use the microphone to dictate an editable draft for your Mac.</string>
+	<string>Use the microphone to stream voice input to your connected Mac or dictate a draft.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Transcribe your dictation so you can review it before sending it to your Mac.</string>
 </dict>

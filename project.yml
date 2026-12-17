@@ -32,7 +32,7 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSMicrophoneUsageDescription: Use the microphone to dictate an editable draft for your Mac.
+        NSMicrophoneUsageDescription: Use the microphone to stream voice input to your connected Mac or dictate a draft.
         NSSpeechRecognitionUsageDescription: Transcribe your dictation so you can review it before sending it to your Mac.
         KKRemoteDefaultHost: $(KKREMOTE_DEFAULT_HOST)
         KKRemoteDefaultPairingCode: $(KKREMOTE_DEFAULT_PAIRING_CODE)
