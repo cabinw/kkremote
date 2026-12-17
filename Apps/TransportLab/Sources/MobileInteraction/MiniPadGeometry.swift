@@ -110,3 +110,72 @@ struct MiniPadLayoutMetrics: Equatable {
         }
     }
 }
+
+struct MiniPadOuterEdgeZones: Equatable {
+    static let defaultLeftWidth: CGFloat = 26
+    static let defaultBottomHeight: CGFloat = 42
+
+    enum Zone: Equatable {
+        case leftVertical
+        case bottomHorizontal
+        case corner
+        case passThrough
+    }
+
+    let screenSize: CGSize
+    let safeTop: CGFloat
+    let leftWidth: CGFloat
+    let bottomHeight: CGFloat
+
+    init(
+        screenSize: CGSize,
+        safeTop: CGFloat = 0,
+        leftWidth: CGFloat = MiniPadOuterEdgeZones.defaultLeftWidth,
+        bottomHeight: CGFloat = MiniPadOuterEdgeZones.defaultBottomHeight
+    ) {
+        self.screenSize = screenSize
+        self.safeTop = safeTop
+        self.leftWidth = leftWidth
+        self.bottomHeight = bottomHeight
+    }
+
+    var leftRect: CGRect {
+        CGRect(
+            x: 0,
+            y: safeTop,
+            width: min(leftWidth, screenSize.width),
+            height: max(0, screenSize.height - safeTop - bottomHeight)
+        )
+    }
+
+    var bottomRect: CGRect {
+        let lw = leftRect.width
+        return CGRect(
+            x: lw,
+            y: max(safeTop, screenSize.height - bottomHeight),
+            width: max(0, screenSize.width - lw),
+            height: min(bottomHeight, max(0, screenSize.height - safeTop))
+        )
+    }
+
+    var cornerRect: CGRect {
+        CGRect(
+            x: 0,
+            y: max(safeTop, screenSize.height - bottomHeight),
+            width: leftRect.width,
+            height: bottomRect.height
+        )
+    }
+
+    func zone(at point: CGPoint) -> Zone {
+        if leftRect.contains(point) { return .leftVertical }
+        if bottomRect.contains(point) { return .bottomHorizontal }
+        if cornerRect.contains(point) { return .corner }
+        return .passThrough
+    }
+
+    static func resolvedCornerAxis(delta: CGPoint, threshold: CGFloat = 4) -> Zone? {
+        guard hypot(delta.x, delta.y) >= threshold else { return nil }
+        return abs(delta.y) >= abs(delta.x) ? .leftVertical : .bottomHorizontal
+    }
+}

@@ -14,6 +14,10 @@ struct MiniPadArrowButton: View {
     let width: CGFloat
     let height: CGFloat
     var isCompact: Bool = false
+    var showsCapsuleChrome: Bool = true
+    var useSystemArrowIcon: Bool = false
+    var foregroundStyleColor: Color = .white
+    var accessibilityID: String = "miniPadShortcut-Arrow"
     let onSend: (MiniPadArrowDirection) -> Void
     let onFlowerChange: (MiniPadArrowFlowerState?) -> Void
 
@@ -22,40 +26,52 @@ struct MiniPadArrowButton: View {
 
     var body: some View {
         GeometryReader { proxy in
-            Text(verbatim: defaultDirection.symbol)
-                .font(.system(size: isCompact ? 14 : 15, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: width, height: height)
-                .background {
+            Group {
+                if useSystemArrowIcon {
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 17, weight: .medium))
+                } else {
+                    Text(verbatim: defaultDirection.symbol)
+                        .font(.system(size: isCompact ? 14 : 15, weight: .medium))
+                }
+            }
+            .foregroundStyle(foregroundStyleColor)
+            .frame(width: width, height: height)
+            .background {
+                if showsCapsuleChrome {
                     Capsule()
                         .fill(.white.opacity(isPressed ? 0.20 : 0.08))
                         .overlay {
                             Capsule()
                                 .strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
                         }
+                } else {
+                    Circle()
+                        .fill(.primary.opacity(isPressed ? 0.12 : 0))
                 }
-                .contentShape(Capsule())
-                .gesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .named(MiniPadArrowFlowerOverlay.coordinateSpaceName))
-                        .onChanged { value in
-                            let frame = proxy.frame(in: .named(MiniPadArrowFlowerOverlay.coordinateSpaceName))
-                            let center = CGPoint(x: frame.midX, y: frame.midY)
-                            if !isPressed {
-                                isPressed = true
-                                controller.beginPress(
-                                    anchor: center,
-                                    defaultDirection: defaultDirection,
-                                    onSend: onSend,
-                                    onFlowerChange: onFlowerChange
-                                )
-                            }
-                            controller.updateDrag(translation: value.translation)
+            }
+            .contentShape(Capsule())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .named(MiniPadArrowFlowerOverlay.coordinateSpaceName))
+                    .onChanged { value in
+                        let frame = proxy.frame(in: .named(MiniPadArrowFlowerOverlay.coordinateSpaceName))
+                        let center = CGPoint(x: frame.midX, y: frame.midY)
+                        if !isPressed {
+                            isPressed = true
+                            controller.beginPress(
+                                anchor: center,
+                                defaultDirection: defaultDirection,
+                                onSend: onSend,
+                                onFlowerChange: onFlowerChange
+                            )
                         }
-                        .onEnded { value in
-                            isPressed = false
-                            controller.endPress(translation: value.translation)
-                        }
-                )
+                        controller.updateDrag(translation: value.translation)
+                    }
+                    .onEnded { value in
+                        isPressed = false
+                        controller.endPress(translation: value.translation)
+                    }
+            )
         }
         .frame(width: width, height: height)
         .onDisappear {
@@ -65,7 +81,7 @@ struct MiniPadArrowButton: View {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("方向键，点按\(defaultDirection.chineseTitle)，长按选择四向")
-        .accessibilityIdentifier("miniPadShortcut-Arrow")
+        .accessibilityIdentifier(accessibilityID)
     }
 
     @MainActor

@@ -40,6 +40,7 @@
 		475020CA8B8B4F26E9221270 /* VoiceAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC63BF843BEE08B5A56D7589 /* VoiceAudio.swift */; };
 		48576D9259F83550C5C97882 /* MiniPadKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */; };
 		49E7ED9DDC03729340AD423E /* LabApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D6D3B59DA9FC7C09A7BC10 /* LabApp.swift */; };
+		4A98752FA231F386D6737602 /* MiniPadOuterEdgePan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D65C06F75DD6C2C2CC18C3A5 /* MiniPadOuterEdgePan.swift */; };
 		4A9D3E7931F35752CB5040CA /* ReceiverTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEBF5167580FAEF75E548F37 /* ReceiverTelemetry.swift */; };
 		4C96BCF4A21E2448D84CD0A8 /* MiniPadPanMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C1055B845CFFEB5D4633DB /* MiniPadPanMotion.swift */; };
 		4DCC704645F99E9DE72B8814 /* HDRVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7F65C1CD67680D7D1597B2 /* HDRVideoView.swift */; };
@@ -137,6 +138,7 @@
 		EE91B696FAD67B3A7A6B0669 /* WindowCaptureSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = E86AFCBC1B64C3DDF9CEDD11 /* WindowCaptureSource.swift */; };
 		F10D682727CEFC0C1D81E714 /* Main10Probe.md in Resources */ = {isa = PBXBuildFile; fileRef = 7ADB77F867006A8A7FF9151B /* Main10Probe.md */; };
 		F1DCC9B68ECC00C33F206B2C /* WindowControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F2AAF630056CFA52DD9771 /* WindowControl.swift */; };
+		F201403C4AF56605C7037DE9 /* MiniPadOuterEdgePan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D65C06F75DD6C2C2CC18C3A5 /* MiniPadOuterEdgePan.swift */; };
 		F568FF11A59BDDFD26772286 /* SDKDropDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C017CA04EF0234BC6F74E044 /* SDKDropDiagnostics.swift */; };
 		F5DF8AE699917081CCC5D828 /* TransportImpairment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34C93B3564E3CB5A3783A885 /* TransportImpairment.swift */; };
 		F632A9CE96534DD5CC5DD34F /* DatagramBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E611FAAC103A193A4412063 /* DatagramBridge.swift */; };
@@ -214,6 +216,7 @@
 		C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadKeyboard.swift; sourceTree = "<group>"; };
 		C96F80F391E8B6D4404F9E7F /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		D006CB48F875AE64D3F8C885 /* MediaDatagram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDatagram.swift; sourceTree = "<group>"; };
+		D65C06F75DD6C2C2CC18C3A5 /* MiniPadOuterEdgePan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadOuterEdgePan.swift; sourceTree = "<group>"; };
 		D7712604EAB8A0894CBC38D7 /* MobileViewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileViewport.swift; sourceTree = "<group>"; };
 		D807576E725D697F6EDB9D11 /* WindowSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowSession.swift; sourceTree = "<group>"; };
 		D97A1DD66E59179CB096B192 /* MiniPadDraftSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadDraftSheet.swift; sourceTree = "<group>"; };
@@ -360,6 +363,7 @@
 				23CC87CFF9F36B74B73A8E47 /* MiniPadGeometry.swift */,
 				C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */,
 				802C515766D1E727FB18DA2B /* MiniPadLiquidGlass.swift */,
+				D65C06F75DD6C2C2CC18C3A5 /* MiniPadOuterEdgePan.swift */,
 				A9C1055B845CFFEB5D4633DB /* MiniPadPanMotion.swift */,
 				E921639A818C8286A6924FD2 /* MiniPadResumeQueue.swift */,
 				A21D942EC8A12B7B850189FE /* MiniPadSessionPanel.swift */,
@@ -528,6 +532,7 @@
 				5CB792FA5663B6B310C393C9 /* MiniPadGeometry.swift in Sources */,
 				48576D9259F83550C5C97882 /* MiniPadKeyboard.swift in Sources */,
 				382869FB2B78C09B235F154A /* MiniPadLiquidGlass.swift in Sources */,
+				4A98752FA231F386D6737602 /* MiniPadOuterEdgePan.swift in Sources */,
 				6CA1821CD2C939BF05CD4E5F /* MiniPadPanMotion.swift in Sources */,
 				B0C784852C62870553726AE5 /* MiniPadResumeQueue.swift in Sources */,
 				3E81823C820844EB7F131CBB /* MiniPadSessionPanel.swift in Sources */,
@@ -600,6 +605,7 @@
 				F69D88049EE66F089B4846AC /* MiniPadGeometry.swift in Sources */,
 				5B33D26BBB5E60FDF6017F17 /* MiniPadKeyboard.swift in Sources */,
 				E896C90DD32D66B60B144002 /* MiniPadLiquidGlass.swift in Sources */,
+				F201403C4AF56605C7037DE9 /* MiniPadOuterEdgePan.swift in Sources */,
 				4C96BCF4A21E2448D84CD0A8 /* MiniPadPanMotion.swift in Sources */,
 				71380AF0D69C7CFE28F1A683 /* MiniPadResumeQueue.swift in Sources */,
 				C51A46DE51A76EC650BE9D51 /* MiniPadSessionPanel.swift in Sources */,

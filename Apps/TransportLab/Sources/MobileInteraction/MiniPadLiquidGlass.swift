@@ -16,6 +16,16 @@ extension View {
                 .overlay(shape.stroke(.white.opacity(0.22), lineWidth: 0.5))
         }
     }
+
+    @ViewBuilder
+    func miniPadClearGlass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
+        if #available(iOS 26, *) {
+            glassEffect(interactive ? Glass.clear.interactive() : Glass.clear, in: shape)
+        } else {
+            background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(.white.opacity(0.35), lineWidth: 0.5))
+        }
+    }
 }
 
 struct MiniPadGlassContainer<Content: View>: View {

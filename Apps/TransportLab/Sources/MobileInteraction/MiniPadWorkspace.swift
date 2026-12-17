@@ -42,6 +42,7 @@ struct MiniPadWorkspace<Video: View>: View {
     @State private var trackpad = false
     @State private var cursor: CGPoint?
     @AppStorage("miniPadAutoKeyboardOnTextInput") private var autoKeyboardOnTextInput = true
+    @AppStorage("miniPadOuterEdgePanMode") private var outerEdgePanMode = true
     @State private var refreshedCatalog = false
     @State private var draft: Draft?
     @State private var lastPortraitWindow: RemoteWindow?
@@ -175,9 +176,8 @@ struct MiniPadWorkspace<Video: View>: View {
                     .frame(width: size.width, height: size.height)
                     .transition(.opacity.animation(.easeOut(duration: reduceMotion ? 0.1 : 0.22)))
                 } else {
-                    controlsLayer(metrics: metrics, safeBottom: effectiveSafeBottom)
+                    controlsLayer(metrics: metrics, safeTop: effectiveSafeTop, safeBottom: effectiveSafeBottom)
                         .frame(width: size.width, height: size.height, alignment: .topLeading)
-                        .environment(\.colorScheme, .dark)
                 }
 
                 // Layer 4: Overlays
@@ -226,6 +226,7 @@ struct MiniPadWorkspace<Video: View>: View {
         .ignoresSafeArea(.container, edges: .all)
         .ignoresSafeArea(.keyboard)
         .statusBarHidden(true)
+        .defersSystemGestures(on: (isOuterDisplay && outerCollapsed && outerEdgePanMode && showingSession) ? [.bottom, .leading] : [])
         .sheet(item: $draft) { item in
             MiniPadDraftSheet(dictation: item.dictation) { value in
                 guard controllable, lease == item.lease, sourceID == item.source else { return }
@@ -442,15 +443,17 @@ struct MiniPadWorkspace<Video: View>: View {
     // MARK: - Layer 3: Controls
 
     @ViewBuilder
-    private func controlsLayer(metrics: MiniPadLayoutMetrics, safeBottom: CGFloat) -> some View {
+    private func controlsLayer(metrics: MiniPadLayoutMetrics, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
         switch metrics.form {
         case .innerPortrait:
             ZStack(alignment: .topLeading) {
                 if !panelCollapsed {
                     innerPortraitPanel(metrics: metrics)
+                        .environment(\.colorScheme, .dark)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 } else {
                     collapsedPill(screenSize: metrics.screenSize, safeBottom: safeBottom)
+                        .environment(\.colorScheme, .dark)
                         .transition(.opacity)
                 }
             }
@@ -463,9 +466,11 @@ struct MiniPadWorkspace<Video: View>: View {
             ZStack(alignment: .topLeading) {
                 if !panelCollapsed {
                     innerLandscapeControls(metrics: metrics)
+                        .environment(\.colorScheme, .dark)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 } else {
                     collapsedPill(screenSize: metrics.screenSize, safeBottom: safeBottom)
+                        .environment(\.colorScheme, .dark)
                         .transition(.opacity)
                 }
             }
@@ -477,10 +482,17 @@ struct MiniPadWorkspace<Video: View>: View {
         case .outerPortrait, .outerLandscape:
             ZStack(alignment: .topLeading) {
                 if outerCollapsed {
+                    MiniPadOuterEdgePanOverlay(
+                        zones: MiniPadOuterEdgeZones(screenSize: metrics.screenSize, safeTop: safeTop),
+                        enabled: outerEdgePanMode && !showingEntrance && !showingSessionPanel && !showingAllApps,
+                        canPan: canPan,
+                        onPan: panOuterEdge
+                    )
                     outerVerticalRail(screenSize: metrics.screenSize)
                         .transition(.opacity)
                 } else {
                     outerExpandedSheet(metrics: metrics)
+                        .environment(\.colorScheme, .dark)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -616,12 +628,12 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private func outerVerticalRail(screenSize: CGSize) -> some View {
         let rail = VStack(spacing: 10) {
-            // Group 1: Dictation / Trackpad / Keyboard
+            // Group 1: Dictation / Trackpad / Keyboard / Arrow
             VStack(spacing: 0) {
                 railButton(
                     icon: model.remoteVoiceActive ? "mic.fill" : "mic",
                     label: model.remoteVoiceActive ? "停止电脑语音输入" : "电脑语音输入",
-                    tint: model.remoteVoiceActive ? .red : .white,
+                    tint: model.remoteVoiceActive ? .red : .primary,
                     id: "miniPadOuterDictate",
                     action: triggerVoiceInput
                 )
@@ -639,10 +651,26 @@ struct MiniPadWorkspace<Video: View>: View {
                         outerCollapsed = false
                     }
                 }
+                railDivider
+                MiniPadArrowButton(
+                    defaultDirection: .right,
+                    width: 46,
+                    height: 42,
+                    isCompact: false,
+                    showsCapsuleChrome: false,
+                    useSystemArrowIcon: true,
+                    foregroundStyleColor: .primary,
+                    accessibilityID: "miniPadOuterArrowRight",
+                    onSend: {
+                        MiniPadKeyboardFeedback.shared.play(.modifier)
+                        key($0.keyName, [])
+                    },
+                    onFlowerChange: { arrowFlowerState = $0 }
+                )
             }
             .padding(2)
             .frame(width: 50)
-            .miniPadGlass(Capsule(), interactive: true)
+            .miniPadClearGlass(Capsule(), interactive: true)
 
             // Group 2: Dock / All Apps
             Button {
@@ -650,12 +678,12 @@ struct MiniPadWorkspace<Video: View>: View {
             } label: {
                 Image(systemName: "square.grid.3x3")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 50, height: 50)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .miniPadGlass(Capsule(), interactive: true)
+            .miniPadClearGlass(Capsule(), interactive: true)
             .accessibilityLabel("全部应用")
             .accessibilityIdentifier("miniPadAllApps")
 
@@ -667,11 +695,11 @@ struct MiniPadWorkspace<Video: View>: View {
                 } label: {
                     Text(verbatim: "⌘")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(cmdActive ? Color(red: 0.839, green: 0.922, blue: 1.0) : .white)
+                        .foregroundStyle(cmdActive ? Color.accentColor : Color.primary)
                         .frame(width: 46, height: 42)
                         .background {
                             if cmdActive {
-                                Circle().fill(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.25))
+                                Circle().fill(Color.accentColor.opacity(0.22))
                             }
                         }
                         .contentShape(Rectangle())
@@ -693,7 +721,7 @@ struct MiniPadWorkspace<Video: View>: View {
             }
             .padding(2)
             .frame(width: 50)
-            .miniPadGlass(Capsule(), interactive: true)
+            .miniPadClearGlass(Capsule(), interactive: true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadOuterRail")
@@ -711,7 +739,7 @@ struct MiniPadWorkspace<Video: View>: View {
         .frame(width: screenSize.width, height: screenSize.height)
     }
 
-    private func railButton(icon: String, label: String, tint: Color = .white, id: String, action: @escaping () -> Void) -> some View {
+    private func railButton(icon: String, label: String, tint: Color = .primary, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 17, weight: .medium))
@@ -726,7 +754,7 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private var railDivider: some View {
         Rectangle()
-            .fill(.white.opacity(0.22))
+            .fill(.primary.opacity(0.16))
             .frame(width: 24, height: 0.5)
     }
 
@@ -1266,6 +1294,17 @@ struct MiniPadWorkspace<Video: View>: View {
             }
         }
         return applied
+    }
+
+    private func panOuterEdge(_ delta: CGPoint) -> CGPoint {
+        guard canPan else { return .zero }
+        let previous = viewport.geometry
+        viewport.handle(.pan(CGSize(width: delta.x, height: delta.y)))
+        let current = viewport.geometry
+        return CGPoint(
+            x: current.contentRect.minX - previous.contentRect.minX,
+            y: current.contentRect.minY - previous.contentRect.minY
+        )
     }
 
     private func zoom(_ factor: CGFloat) {

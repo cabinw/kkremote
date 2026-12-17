@@ -203,11 +203,31 @@ struct MiniPadLiquidGlassTests {
         check(sticky == MiniPadStickyModifiers(), "Reset clears all states")
     }
 
+    static func testOuterEdgeZones() {
+        let zones = MiniPadOuterEdgeZones(screenSize: CGSize(width: 420, height: 612), safeTop: 20)
+        checkRect(zones.leftRect, CGRect(x: 0, y: 20, width: 26, height: 550), "outer leftRect")
+        checkRect(zones.bottomRect, CGRect(x: 26, y: 570, width: 394, height: 42), "outer bottomRect")
+        checkRect(zones.cornerRect, CGRect(x: 0, y: 570, width: 26, height: 42), "outer cornerRect")
+
+        check(zones.zone(at: CGPoint(x: 10, y: 200)) == .leftVertical, "left edge strip")
+        check(zones.zone(at: CGPoint(x: 200, y: 590)) == .bottomHorizontal, "bottom edge strip")
+        check(zones.zone(at: CGPoint(x: 10, y: 590)) == .corner, "bottom-left corner")
+        check(zones.zone(at: CGPoint(x: 200, y: 300)) == .passThrough, "center passes through")
+        check(zones.zone(at: CGPoint(x: 10, y: 10)) == .passThrough, "above safeTop passes through")
+        check(zones.zone(at: CGPoint(x: 380, y: 300)) == .passThrough, "right rail area passes through")
+
+        check(MiniPadOuterEdgeZones.resolvedCornerAxis(delta: CGPoint(x: 2, y: 2)) == nil, "corner < 4pt stays unresolved")
+        check(MiniPadOuterEdgeZones.resolvedCornerAxis(delta: CGPoint(x: 3, y: 4)) == .leftVertical, "vertical dominant resolves to leftVertical")
+        check(MiniPadOuterEdgeZones.resolvedCornerAxis(delta: CGPoint(x: 4, y: 4)) == .leftVertical, "equal delta resolves to leftVertical")
+        check(MiniPadOuterEdgeZones.resolvedCornerAxis(delta: CGPoint(x: 6, y: 3)) == .bottomHorizontal, "horizontal dominant resolves to bottomHorizontal")
+    }
+
     static func main() {
         testGeometryInnerPortrait669x951()
         testGeometryInnerPortrait744x1133()
         testGeometryInnerLandscape951x669()
         testGeometryOuterDisplay420x612()
+        testOuterEdgeZones()
         testArrowWheelMath()
         testKeyQueue()
         testStickyModifiers()

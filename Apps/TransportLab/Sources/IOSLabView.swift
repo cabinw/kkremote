@@ -50,6 +50,7 @@ struct IOSLabView: View {
     @AppStorage("viewerMiniPadLayout") private var preferMiniPad = false
     @AppStorage("miniPadFastResume") private var miniPadFastResume = true
     @AppStorage("miniPadAutoKeyboardOnTextInput") private var miniPadAutoKeyboardOnTextInput = true
+    @AppStorage("miniPadOuterEdgePanMode") private var miniPadOuterEdgePanMode = true
     @AppStorage("miniPadDefaultArrow") private var miniPadDefaultArrowRaw = MiniPadArrowDirection.right.rawValue
     @AppStorage("miniPadGlassConnectionEffect") private var miniPadGlassConnectionEffect = false
     @State private var hingeFullyOpen = false
@@ -791,6 +792,7 @@ struct IOSLabView: View {
             Section {
                 Toggle("Fast Resume", isOn: $miniPadFastResume)
                 Toggle("点击输入框自动切回键盘", isOn: $miniPadAutoKeyboardOnTextInput)
+                Toggle("外屏边缘移屏模式", isOn: $miniPadOuterEdgePanMode)
                 Picker("Default Arrow Direction", selection: $miniPadDefaultArrowRaw) {
                     ForEach(MiniPadArrowDirection.allCases, id: \.rawValue) { direction in
                         Text("\(direction.symbol) \(direction.rawValue.capitalized)").tag(direction.rawValue)
