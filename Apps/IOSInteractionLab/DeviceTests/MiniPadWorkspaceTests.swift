@@ -39,65 +39,76 @@ final class MiniPadWorkspaceTests: XCTestCase {
     private var dockToggle: XCUIElement { app.buttons["miniPadDockToggle"] }
     private var grid: XCUIElement { app.descendants(matching: .any).matching(identifier: "miniPadConnectionGrid").firstMatch }
 
-    private let shortcutNames = ["Escape", "ShiftTab", "Interrupt", "Slash", "At", "ShiftReturn", "Arrow", "Control", "Option", "Command"]
+    private let shortcutNames = ["Escape", "Tab", "Control", "Option", "Shift", "Command"]
 
     private func expectCompactControlBars(verifyDockToggle: Bool = true) {
         let shell = app.frame
+        let topHandle = app.buttons["miniPadTopBarHandle"]
+        let topToolbar = app.otherElements["miniPadTopToolbar"]
         let esc = app.buttons["miniPadShortcut-Escape"]
+        let switcher = app.buttons["miniPadWindowSwitcher"]
         let mode = app.buttons["miniPadInputMode"]
         let allApps = app.buttons["miniPadAllApps"]
         let collapse = app.buttons["miniPadCollapsePanel"]
-        let more = app.buttons["miniPadMore"]
+        let preview = app.buttons["miniPadViewportPreview"]
 
         XCTAssertTrue(bottomToolbar.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["miniPadToolbarToggle"].exists)
         XCTAssertFalse(app.otherElements["miniPadToolbar"].exists)
 
+        XCTAssertTrue(topHandle.waitForExistence(timeout: 3))
+        XCTAssertTrue(topHandle.isHittable)
+        XCTAssertLessThan(topHandle.frame.midY, shell.minY + 80)
+        XCTAssertEqual(topHandle.frame.midX, shell.midX, accuracy: 2.5)
+        XCTAssertFalse(topToolbar.exists)
+
         XCTAssertTrue(esc.waitForExistence(timeout: 3))
         XCTAssertTrue(dockToggle.exists)
+        XCTAssertTrue(switcher.exists)
         XCTAssertTrue(mode.exists)
         XCTAssertTrue(collapse.exists)
-        XCTAssertTrue(more.exists)
+        XCTAssertTrue(preview.exists)
         XCTAssertFalse(allApps.exists)
         XCTAssertTrue(esc.isHittable)
         XCTAssertTrue(dockToggle.isHittable)
+        XCTAssertTrue(switcher.isHittable)
         XCTAssertTrue(mode.isHittable)
         XCTAssertTrue(collapse.isHittable)
-        XCTAssertTrue(more.isHittable)
+        XCTAssertTrue(preview.isHittable)
 
         let escFrame = esc.frame
         let dockFrame = dockToggle.frame
+        let switcherFrame = switcher.frame
         let modeFrame = mode.frame
         let collapseFrame = collapse.frame
-        let moreFrame = more.frame
-
-        let prefix = "miniPadShortcut-"
-        let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
-        let displayed = Set(buttons.allElementsBoundByIndex.map(\.identifier))
-        let expectedCore = Set(shortcutNames.map { prefix + $0 })
+        let previewFrame = preview.frame
         let isPortrait = shell.height >= shell.width
 
         XCTAssertLessThanOrEqual(escFrame.height, 46)
         XCTAssertLessThanOrEqual(dockFrame.height, 46)
+        XCTAssertLessThanOrEqual(switcherFrame.height, 46)
         XCTAssertLessThanOrEqual(modeFrame.height, 46)
         XCTAssertLessThanOrEqual(collapseFrame.height, 46)
-        XCTAssertLessThanOrEqual(moreFrame.height, 46)
+        XCTAssertLessThanOrEqual(previewFrame.height, 46)
         XCTAssertLessThan(escFrame.minX, dockFrame.minX)
         XCTAssertGreaterThanOrEqual(dockFrame.minX, escFrame.maxX - 2)
-        XCTAssertEqual(modeFrame.midY, escFrame.midY, accuracy: 3)
+        XCTAssertGreaterThanOrEqual(switcherFrame.minX, dockFrame.maxX - 2)
         XCTAssertEqual(dockFrame.midY, escFrame.midY, accuracy: 3)
+        XCTAssertEqual(switcherFrame.midY, escFrame.midY, accuracy: 3)
+        XCTAssertEqual(modeFrame.midY, escFrame.midY, accuracy: 3)
         XCTAssertEqual(collapseFrame.midY, escFrame.midY, accuracy: 3)
-        XCTAssertEqual(moreFrame.midY, escFrame.midY, accuracy: 3)
+        XCTAssertEqual(previewFrame.midY, escFrame.midY, accuracy: 3)
         XCTAssertLessThanOrEqual(modeFrame.maxX, collapseFrame.minX + 2)
-        XCTAssertLessThanOrEqual(collapseFrame.maxX, moreFrame.minX + 2)
-        XCTAssertGreaterThan(moreFrame.midX, shell.maxX - shell.width * 0.16)
+        XCTAssertLessThanOrEqual(collapseFrame.maxX, previewFrame.minX + 2)
+        XCTAssertGreaterThan(previewFrame.midX, shell.maxX - shell.width * 0.14)
         if app.buttons["miniPadKey-Space"].exists {
             XCTAssertGreaterThanOrEqual(modeFrame.minY, app.buttons["miniPadKey-Space"].frame.maxY - 2)
         }
-        XCTAssertEqual(displayed, expectedCore)
+
+        let prefix = "miniPadShortcut-"
         for name in shortcutNames {
             let button = app.buttons[prefix + name]
-            XCTAssertTrue(button.isHittable)
+            XCTAssertTrue(button.exists && button.isHittable, "Missing visible left control \(name)")
             let buttonFrame = button.frame
             XCTAssertEqual(buttonFrame.midY, modeFrame.midY, accuracy: 3)
             XCTAssertLessThanOrEqual(buttonFrame.height, 46)
@@ -110,6 +121,11 @@ final class MiniPadWorkspaceTests: XCTestCase {
         if verifyDockToggle {
             dockToggle.tap()
             XCTAssertTrue(allApps.waitForExistence(timeout: 2))
+            XCTAssertEqual(mode.frame.minX, modeFrame.minX, accuracy: 1)
+            XCTAssertEqual(mode.frame.width, modeFrame.width, accuracy: 1)
+            XCTAssertEqual(collapse.frame.minX, collapseFrame.minX, accuracy: 1)
+            XCTAssertEqual(preview.frame.minX, previewFrame.minX, accuracy: 1)
+            XCTAssertEqual(preview.frame.width, previewFrame.width, accuracy: 1)
 
             let expandedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             expandedShot.name = isPortrait ? "Mini Pad bottom toolbar dock expanded portrait" : "Mini Pad bottom toolbar dock expanded landscape"
@@ -119,6 +135,8 @@ final class MiniPadWorkspaceTests: XCTestCase {
             dockToggle.tap()
             XCTAssertTrue(allApps.waitForNonExistence(timeout: 2))
             XCTAssertTrue(mode.isHittable)
+            XCTAssertTrue(collapse.isHittable)
+            XCTAssertTrue(preview.isHittable)
             XCTAssertTrue(app.buttons[prefix + "Escape"].isHittable)
             XCTAssertTrue(app.buttons[prefix + "Command"].isHittable)
         }
@@ -343,6 +361,45 @@ final class MiniPadWorkspaceTests: XCTestCase {
         expectCompactControlBars(verifyDockToggle: true)
     }
 
+    func testTopToolbarAndPanelCollapseRoundTrip() throws {
+        try XCTSkipUnless(card.label.contains("mini-pad-review.invalid"), "Requires the offline simulator profile")
+        card.tap()
+        expectDirectEntrance()
+
+        let topHandle = app.buttons["miniPadTopBarHandle"]
+        let topToolbar = app.otherElements["miniPadTopToolbar"]
+        XCTAssertTrue(topHandle.waitForExistence(timeout: 2))
+        topHandle.tap()
+        XCTAssertTrue(topToolbar.waitForExistence(timeout: 2))
+        for topID in ["miniPadTopVoice", "miniPadTopTrackpad", "miniPadTopKeyboard", "miniPadTopPaste", "miniPadMore"] {
+            let button = app.buttons[topID]
+            XCTAssertTrue(button.exists && button.isHittable, "Expected top bar icon \(topID)")
+        }
+        let topExpandedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        topExpandedShot.name = "Mini Pad top toolbar expanded portrait"
+        topExpandedShot.lifetime = .keepAlways
+        add(topExpandedShot)
+
+        grid.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(topToolbar.waitForNonExistence(timeout: 2))
+        XCTAssertTrue(topHandle.waitForExistence(timeout: 2))
+
+        app.buttons["miniPadCollapsePanel"].tap()
+        XCTAssertTrue(app.buttons["miniPadKey-q"].waitForNonExistence(timeout: 2))
+        XCTAssertFalse(bottomToolbar.exists)
+        let collapsedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        collapsedShot.name = "Mini Pad collapsed with top handle"
+        collapsedShot.lifetime = .keepAlways
+        add(collapsedShot)
+
+        XCTAssertTrue(topHandle.isHittable)
+        topHandle.tap()
+        XCTAssertTrue(app.buttons["miniPadTopKeyboard"].waitForExistence(timeout: 2))
+        app.buttons["miniPadTopKeyboard"].tap()
+        XCTAssertTrue(app.buttons["miniPadKey-q"].waitForExistence(timeout: 2))
+        XCTAssertTrue(bottomToolbar.waitForExistence(timeout: 2))
+    }
+
     /// The isolated loopback Host delays its desktop catalog, then supplies the real selection and thumbnail.
     func testDelayedCatalogOpensDesktopWithOneTap() throws {
         let environment = ProcessInfo.processInfo.environment
@@ -432,16 +489,15 @@ final class MiniPadWorkspaceTests: XCTestCase {
         XCTAssertEqual(shortcuts[0].frame, firstShortcut)
 
         collapse.tap()
-        let collapsedPill = app.descendants(matching: .any).matching(identifier: "miniPadCollapsedPill").firstMatch
-        let expandKeyboard = app.buttons["miniPadExpandKeyboard"]
-        let expandTrackpad = app.buttons["miniPadExpandTrackpad"]
-        let more = app.buttons["miniPadMore"]
-        XCTAssertTrue(collapsedPill.waitForExistence(timeout: 5))
-        XCTAssertTrue(expandKeyboard.isHittable)
-        XCTAssertTrue(expandTrackpad.isHittable)
-        XCTAssertTrue(more.isHittable)
+        let topHandle = app.buttons["miniPadTopBarHandle"]
+        XCTAssertTrue(key.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(topHandle.waitForExistence(timeout: 5))
+        XCTAssertTrue(topHandle.isHittable)
         XCTAssertFalse(trackpad.exists)
 
+        topHandle.tap()
+        let more = app.buttons["miniPadMore"]
+        XCTAssertTrue(more.waitForExistence(timeout: 3))
         more.tap()
         let sessionPanel = app.descendants(matching: .any).matching(identifier: "miniPadSessionPanel").firstMatch
         XCTAssertTrue(sessionPanel.waitForExistence(timeout: 5))
@@ -454,10 +510,12 @@ final class MiniPadWorkspaceTests: XCTestCase {
             app.buttons["miniPadSessionDone"].tap()
         }
 
-        XCTAssertTrue(expandKeyboard.waitForExistence(timeout: 5))
-        expandKeyboard.tap()
+        XCTAssertTrue(topHandle.waitForExistence(timeout: 5))
+        topHandle.tap()
+        let topKeyboard = app.buttons["miniPadTopKeyboard"]
+        XCTAssertTrue(topKeyboard.waitForExistence(timeout: 3))
+        topKeyboard.tap()
         XCTAssertTrue(key.waitForExistence(timeout: 5))
-        XCTAssertFalse(collapsedPill.exists)
         XCTAssertFalse(trackpad.exists)
     }
 
@@ -491,6 +549,9 @@ final class MiniPadWorkspaceTests: XCTestCase {
         verifyInputModesAndDockSettings()
         // Change only local controls and disconnect gracefully without locking the Mac.
         app.buttons["miniPadCollapsePanel"].tap()
+        let topHandle = app.buttons["miniPadTopBarHandle"]
+        XCTAssertTrue(topHandle.waitForExistence(timeout: 5))
+        topHandle.tap()
         let more = app.buttons["miniPadMore"]
         XCTAssertTrue(more.waitForExistence(timeout: 5))
         more.tap()

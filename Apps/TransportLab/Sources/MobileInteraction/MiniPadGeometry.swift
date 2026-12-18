@@ -179,3 +179,83 @@ struct MiniPadOuterEdgeZones: Equatable {
         return abs(delta.y) >= abs(delta.x) ? .leftVertical : .bottomHorizontal
     }
 }
+
+struct MiniPadMinimapMath {
+    static func previewWidth(
+        forHeight height: CGFloat,
+        sourceAspect: CGFloat?,
+        minWidth: CGFloat,
+        maxWidth: CGFloat
+    ) -> CGFloat {
+        let target: CGFloat
+        if let sourceAspect, sourceAspect.isFinite, sourceAspect > 0 {
+            target = (height * sourceAspect).rounded()
+        } else {
+            target = (height * 1.12).rounded()
+        }
+        return min(maxWidth, max(minWidth, target))
+    }
+
+    static func visibleNormalizedRect(
+        source: CGSize,
+        viewport: CGSize,
+        contentRect: CGRect,
+        scale: CGFloat
+    ) -> CGRect {
+        guard source.width.isFinite, source.width > 0,
+              source.height.isFinite, source.height > 0,
+              viewport.width.isFinite, viewport.width > 0,
+              viewport.height.isFinite, viewport.height > 0,
+              scale.isFinite, scale > 0 else {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        let left = max(0, min(source.width, (0 - contentRect.minX) / scale))
+        let top = max(0, min(source.height, (0 - contentRect.minY) / scale))
+        let right = max(0, min(source.width, (viewport.width - contentRect.minX) / scale))
+        let bottom = max(0, min(source.height, (viewport.height - contentRect.minY) / scale))
+
+        var minX = max(0, min(1, left / source.width))
+        var minY = max(0, min(1, top / source.height))
+        let width = max(0.06, min(1, (right - left) / source.width))
+        let height = max(0.06, min(1, (bottom - top) / source.height))
+
+        if minX + width > 1 {
+            minX = max(0, 1 - width)
+        }
+        if minY + height > 1 {
+            minY = max(0, 1 - height)
+        }
+        return CGRect(x: minX, y: minY, width: width, height: height)
+    }
+
+    static func panOffset(
+        forNormalizedCenter point: CGPoint,
+        source: CGSize,
+        scale: CGFloat
+    ) -> CGSize {
+        guard source.width.isFinite, source.width > 0,
+              source.height.isFinite, source.height > 0,
+              scale.isFinite, scale > 0,
+              point.x.isFinite, point.y.isFinite else {
+            return .zero
+        }
+        let nx = max(0, min(1, point.x))
+        let ny = max(0, min(1, point.y))
+        return CGSize(
+            width: (source.width / 2 - nx * source.width) * scale,
+            height: (source.height / 2 - ny * source.height) * scale
+        )
+    }
+
+    static func normalizedPoint(forCursor cursor: CGPoint, source: CGSize) -> CGPoint? {
+        guard source.width.isFinite, source.width > 0,
+              source.height.isFinite, source.height > 0,
+              cursor.x.isFinite, cursor.y.isFinite else {
+            return nil
+        }
+        return CGPoint(
+            x: max(0, min(1, cursor.x / source.width)),
+            y: max(0, min(1, cursor.y / source.height))
+        )
+    }
+}

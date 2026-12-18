@@ -194,10 +194,18 @@ struct MiniPadLiquidGlassTests {
 
         sticky.toggleLock("opt")
         check(sticky.opt == .locked, "toggleLock locks opt")
+        sticky.tap("shift", at: 3.8)
+        check(sticky.shift == .once, "Single tap activates shift .once")
         sticky.tap("cmd", at: 4.0)
         let combined = sticky.applyAndConsume(to: ["shift"])
-        check(combined == ["shift", "opt", "cmd"], "Applies opt + cmd with shift")
-        check(sticky.opt == .locked && sticky.cmd == .off, "opt stays locked, cmd clears")
+        check(combined == ["shift", "opt", "cmd"], "Applies opt + shift + cmd cleanly without duplicate shift")
+        check(sticky.opt == .locked && sticky.cmd == .off && sticky.shift == .off, "opt stays locked, shift and cmd clear")
+
+        sticky.tap("shift", at: 5.0)
+        sticky.tap("shift", at: 5.2)
+        check(sticky.shift == .locked, "Double tap locks shift")
+        check(sticky.applyAndConsume(to: []) == ["opt", "shift"], "Locked shift included")
+        check(sticky.shift == .locked, "Locked shift persists")
 
         sticky.reset()
         check(sticky == MiniPadStickyModifiers(), "Reset clears all states")
@@ -222,6 +230,68 @@ struct MiniPadLiquidGlassTests {
         check(MiniPadOuterEdgeZones.resolvedCornerAxis(delta: CGPoint(x: 6, y: 3)) == .bottomHorizontal, "horizontal dominant resolves to bottomHorizontal")
     }
 
+    static func testMinimapMath() {
+        checkClose(MiniPadMinimapMath.previewWidth(forHeight: 44, sourceAspect: nil, minWidth: 38, maxWidth: 52), 49, "nil aspect uses default clamped width")
+        checkClose(MiniPadMinimapMath.previewWidth(forHeight: 44, sourceAspect: 16.0 / 9.0, minWidth: 38, maxWidth: 52), 52, "wide aspect clamps to maxWidth")
+        checkClose(MiniPadMinimapMath.previewWidth(forHeight: 44, sourceAspect: 9.0 / 16.0, minWidth: 38, maxWidth: 52), 38, "tall aspect clamps to minWidth")
+        checkClose(MiniPadMinimapMath.previewWidth(forHeight: 44, sourceAspect: 1.0, minWidth: 38, maxWidth: 52), 44, "square aspect uses height")
+
+        checkRect(
+            MiniPadMinimapMath.visibleNormalizedRect(source: .zero, viewport: CGSize(width: 100, height: 100), contentRect: .zero, scale: 1),
+            CGRect(x: 0, y: 0, width: 1, height: 1),
+            "invalid source returns full unit rect"
+        )
+
+        // Landscape desktop aspect-filling portrait viewport
+        let landscapeVisible = MiniPadMinimapMath.visibleNormalizedRect(
+            source: CGSize(width: 1920, height: 1080),
+            viewport: CGSize(width: 669, height: 623),
+            contentRect: CGRect(x: -219, y: 0, width: 1107.55, height: 623),
+            scale: 623.0 / 1080.0
+        )
+        check(landscapeVisible.minX > 0.15 && landscapeVisible.minX < 0.25, "landscape cropped horizontally left margin")
+        checkClose(landscapeVisible.minY, 0, accuracy: 0.01, "landscape fills height top")
+        check(landscapeVisible.width < 0.7 && landscapeVisible.width > 0.5, "landscape partial width visible")
+        checkClose(landscapeVisible.height, 1.0, accuracy: 0.01, "landscape full height visible")
+
+        // Portrait desktop aspect-filling landscape viewport
+        let portraitVisible = MiniPadMinimapMath.visibleNormalizedRect(
+            source: CGSize(width: 1080, height: 1920),
+            viewport: CGSize(width: 669, height: 320),
+            contentRect: CGRect(x: 0, y: -400, width: 669, height: 1189.33),
+            scale: 669.0 / 1080.0
+        )
+        checkClose(portraitVisible.minX, 0, accuracy: 0.01, "portrait fills width")
+        checkClose(portraitVisible.width, 1.0, accuracy: 0.01, "portrait full width visible")
+        check(portraitVisible.minY > 0.3 && portraitVisible.height < 0.35, "portrait partial vertical band visible")
+
+        // 2x zoom shrinks both axes
+        let zoomed = MiniPadMinimapMath.visibleNormalizedRect(
+            source: CGSize(width: 1920, height: 1080),
+            viewport: CGSize(width: 669, height: 623),
+            contentRect: CGRect(x: -770, y: -311.5, width: 2215.1, height: 1246),
+            scale: (623.0 / 1080.0) * 2
+        )
+        check(zoomed.width < landscapeVisible.width && zoomed.height < 0.6, "2x zoom shrinks visible rect")
+
+        // Pan offset mapping
+        let centerPan = MiniPadMinimapMath.panOffset(forNormalizedCenter: CGPoint(x: 0.5, y: 0.5), source: CGSize(width: 1000, height: 500), scale: 2.0)
+        checkClose(centerPan.width, 0, "center pan X")
+        checkClose(centerPan.height, 0, "center pan Y")
+        let topLeftPan = MiniPadMinimapMath.panOffset(forNormalizedCenter: CGPoint(x: 0, y: 0), source: CGSize(width: 1000, height: 500), scale: 2.0)
+        checkClose(topLeftPan.width, 1000, "left edge pan X shifts content right")
+        checkClose(topLeftPan.height, 500, "top edge pan Y shifts content down")
+
+        // Cursor normalized mapping
+        check(MiniPadMinimapMath.normalizedPoint(forCursor: CGPoint(x: 10, y: 10), source: .zero) == nil, "invalid source cursor nil")
+        if let mid = MiniPadMinimapMath.normalizedPoint(forCursor: CGPoint(x: 500, y: 250), source: CGSize(width: 1000, height: 500)) {
+            checkClose(mid.x, 0.5, "cursor mid X")
+            checkClose(mid.y, 0.5, "cursor mid Y")
+        } else {
+            check(false, "expected normalized cursor point")
+        }
+    }
+
     static func main() {
         testGeometryInnerPortrait669x951()
         testGeometryInnerPortrait744x1133()
@@ -231,6 +301,7 @@ struct MiniPadLiquidGlassTests {
         testArrowWheelMath()
         testKeyQueue()
         testStickyModifiers()
+        testMinimapMath()
         print("MiniPadLiquidGlassTests passed")
     }
 }

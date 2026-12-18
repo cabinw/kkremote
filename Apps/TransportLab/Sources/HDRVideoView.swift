@@ -19,6 +19,8 @@ final class SampleBufferRenderer: NSObject, RTCVideoRenderer, PresentationObserv
         lock.lock();surfacePixelRect=pixelRect;lock.unlock()
     }
     #if os(iOS)
+    private static let thumbnailQueue = DispatchQueue(label: "kkremote.minimap.thumbnail", qos: .utility)
+    private static let thumbnailContext = CIContext(options: [.cacheIntermediates: false])
     var entranceFrameRequest: MiniPadFrameRequest?
     private var submittedEntrance: UUID?
     private var lastDisplayedBuffer: CVPixelBuffer?
@@ -225,6 +227,60 @@ final class SampleBufferRenderer: NSObject, RTCVideoRenderer, PresentationObserv
         guard let cgImage = context.createCGImage(targetImage, from: targetImage.extent) else { return nil }
         return UIImage(cgImage: cgImage)
     }
+
+    func captureThumbnail(
+        maxDimension: CGFloat = 160,
+        sourceAspect: CGFloat? = nil,
+        completion: @escaping (UIImage?) -> Void
+    ) {
+        lock.lock()
+        let buffer = lastDisplayedBuffer
+        let nativeSize = lastNativeSize
+        let resolvedAspect = sourceAspect ?? entranceFrameRequest?.sourceAspect
+        lock.unlock()
+        guard let buffer else {
+            DispatchQueue.main.async { completion(nil) }
+            return
+        }
+        Self.thumbnailQueue.async {
+            autoreleasepool {
+                let image = CIImage(cvPixelBuffer: buffer)
+                let extent = image.extent
+                guard !extent.isEmpty else {
+                    DispatchQueue.main.async { completion(nil) }
+                    return
+                }
+                let targetImage: CIImage
+                if let aspect = resolvedAspect, aspect.isFinite, aspect > 0,
+                   let nativeSize, nativeSize.width > 0, nativeSize.height > 0 {
+                    let width = min(nativeSize.width, nativeSize.height * aspect)
+                    let height = width / aspect
+                    let w = extent.width * width / nativeSize.width
+                    let h = extent.height * height / nativeSize.height
+                    let crop = CGRect(x: extent.minX, y: extent.maxY - h, width: w, height: h).intersection(extent)
+                    targetImage = crop.isEmpty ? image : image.cropped(to: crop)
+                } else {
+                    targetImage = image
+                }
+                let targetExtent = targetImage.extent
+                let maxSide = max(targetExtent.width, targetExtent.height)
+                guard maxSide > 0 else {
+                    DispatchQueue.main.async { completion(nil) }
+                    return
+                }
+                let downscale = min(1, max(16, maxDimension) / maxSide)
+                let scaled = downscale < 1
+                    ? targetImage.transformed(by: CGAffineTransform(scaleX: downscale, y: downscale))
+                    : targetImage
+                guard let cgImage = Self.thumbnailContext.createCGImage(scaled, from: scaled.extent) else {
+                    DispatchQueue.main.async { completion(nil) }
+                    return
+                }
+                let uiImage = UIImage(cgImage: cgImage)
+                DispatchQueue.main.async { completion(uiImage) }
+            }
+        }
+    }
     #endif
 }
 
@@ -287,20 +343,35 @@ final class MiniPadVideoSnapshotController: ObservableObject {
     var sourceAspect: CGFloat?
     private var ownerID: ObjectIdentifier?
     private var provider: ((CGFloat?) -> UIImage?)?
+    private var thumbnailProvider: ((CGFloat, CGFloat?, @escaping (UIImage?) -> Void) -> Void)?
 
-    func register(owner: AnyObject, _ provider: @escaping (CGFloat?) -> UIImage?) {
+    func register(
+        owner: AnyObject,
+        _ provider: @escaping (CGFloat?) -> UIImage?,
+        thumbnail: ((CGFloat, CGFloat?, @escaping (UIImage?) -> Void) -> Void)? = nil
+    ) {
         ownerID = ObjectIdentifier(owner)
         self.provider = provider
+        self.thumbnailProvider = thumbnail
     }
 
     func unregister(owner: AnyObject) {
         guard ownerID == ObjectIdentifier(owner) else { return }
         ownerID = nil
         provider = nil
+        thumbnailProvider = nil
     }
 
     func capture() -> UIImage? {
         provider?(sourceAspect)
+    }
+
+    func captureThumbnail(maxDimension: CGFloat = 160, completion: @escaping (UIImage?) -> Void) {
+        guard let thumbnailProvider else {
+            completion(nil)
+            return
+        }
+        thumbnailProvider(maxDimension, sourceAspect, completion)
     }
 }
 
@@ -392,9 +463,19 @@ struct ColorManagedVideo: UIViewRepresentable {
             coordinator.snapshotController?.unregister(owner: coordinator)
             coordinator.snapshotController = snapshotController
         }
-        snapshotController?.register(owner: coordinator) { [weak coordinator] aspect in
-            coordinator?.captureLatestSnapshot(sourceAspect: aspect)
-        }
+        snapshotController?.register(
+            owner: coordinator,
+            { [weak coordinator] aspect in
+                coordinator?.captureLatestSnapshot(sourceAspect: aspect)
+            },
+            thumbnail: { [weak coordinator] maxDimension, aspect, completion in
+                guard let coordinator else {
+                    DispatchQueue.main.async { completion(nil) }
+                    return
+                }
+                coordinator.captureThumbnail(maxDimension: maxDimension, sourceAspect: aspect, completion: completion)
+            }
+        )
     }
 }
 #endif

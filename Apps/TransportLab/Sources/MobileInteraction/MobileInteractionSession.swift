@@ -129,6 +129,22 @@ final class MobileInteractionSession: ObservableObject {
         pointer = nil; resetToken += 1
     }
     func setFillsViewport(_ value: Bool) { fillsViewport = (locksWholeWindow && !miniPadActive) ? false : value; fit() }
+    func setNormalizedViewportCenter(_ normalizedPoint: CGPoint) {
+        guard !locksScaling else { return }
+        let g = geometry
+        guard g.isValid else { return }
+        let rawOffset = MiniPadMinimapMath.panOffset(forNormalizedCenter: normalizedPoint, source: g.source, scale: g.scale)
+        offset = ViewportGeometry(
+            source: source,
+            viewport: viewport,
+            zoom: zoom,
+            offset: rawOffset,
+            fillsViewport: fillsViewport,
+            fitsWidth: fitsFoldPanelWidth || fitsKeyboardWidth,
+            encodedPixels: encodedPixels,
+            displayScale: displayScale
+        ).clampedOffset
+    }
     func zoomIn() { guard !locksScaling else { return }; cancel(); zoom = min(4, zoom + 0.5); resetToken += 1 }
     func toggleMode() {
         cancel(); relative.toggle(); pointer = nil; resetToken += 1

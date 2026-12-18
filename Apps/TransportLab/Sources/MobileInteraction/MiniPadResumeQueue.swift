@@ -99,6 +99,7 @@ struct MiniPadStickyModifiers: Equatable {
     var cmd: MiniPadStickyState = .off
     var ctrl: MiniPadStickyState = .off
     var opt: MiniPadStickyState = .off
+    var shift: MiniPadStickyState = .off
     private var lastTap: [String: TimeInterval] = [:]
 
     func state(for modifier: String) -> MiniPadStickyState {
@@ -106,6 +107,7 @@ struct MiniPadStickyModifiers: Equatable {
         case "cmd": return cmd
         case "ctrl": return ctrl
         case "opt": return opt
+        case "shift": return shift
         default: return .off
         }
     }
@@ -115,12 +117,13 @@ struct MiniPadStickyModifiers: Equatable {
         case "cmd": cmd = newState
         case "ctrl": ctrl = newState
         case "opt": opt = newState
+        case "shift": shift = newState
         default: break
         }
     }
 
     mutating func tap(_ modifier: String, at now: TimeInterval) {
-        guard modifier == "cmd" || modifier == "ctrl" || modifier == "opt" else { return }
+        guard modifier == "cmd" || modifier == "ctrl" || modifier == "opt" || modifier == "shift" else { return }
         let current = state(for: modifier)
         if current == .once, let previous = lastTap[modifier], now - previous < 0.4 {
             setState(.locked, for: modifier)
@@ -135,7 +138,7 @@ struct MiniPadStickyModifiers: Equatable {
     }
 
     mutating func toggleLock(_ modifier: String) {
-        guard modifier == "cmd" || modifier == "ctrl" || modifier == "opt" else { return }
+        guard modifier == "cmd" || modifier == "ctrl" || modifier == "opt" || modifier == "shift" else { return }
         let current = state(for: modifier)
         setState(current == .locked ? .off : .locked, for: modifier)
         lastTap[modifier] = nil
@@ -143,13 +146,14 @@ struct MiniPadStickyModifiers: Equatable {
 
     mutating func applyAndConsume(to modifiers: [String]) -> [String] {
         var result = modifiers
-        for (name, state) in [("ctrl", ctrl), ("opt", opt), ("cmd", cmd)] where state != .off {
+        for (name, state) in [("ctrl", ctrl), ("opt", opt), ("shift", shift), ("cmd", cmd)] where state != .off {
             if !result.contains(name) {
                 result.append(name)
             }
         }
         if ctrl == .once { ctrl = .off; lastTap["ctrl"] = nil }
         if opt == .once { opt = .off; lastTap["opt"] = nil }
+        if shift == .once { shift = .off; lastTap["shift"] = nil }
         if cmd == .once { cmd = .off; lastTap["cmd"] = nil }
         return result
     }
@@ -158,6 +162,7 @@ struct MiniPadStickyModifiers: Equatable {
         cmd = .off
         ctrl = .off
         opt = .off
+        shift = .off
         lastTap.removeAll()
     }
 }

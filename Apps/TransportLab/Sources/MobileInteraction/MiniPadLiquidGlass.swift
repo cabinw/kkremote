@@ -26,6 +26,43 @@ extension View {
                 .overlay(shape.stroke(.white.opacity(0.42), lineWidth: 0.6))
         }
     }
+
+    @ViewBuilder
+    func miniPadToolbarGlass<S: InsettableShape>(_ shape: S, elevated: Bool = false, interactive: Bool = true) -> some View {
+        let rim = shape.strokeBorder(
+            LinearGradient(
+                colors: [
+                    .white.opacity(elevated ? 0.52 : 0.36),
+                    .white.opacity(0.10),
+                    .white.opacity(elevated ? 0.28 : 0.18)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            ),
+            lineWidth: elevated ? 0.8 : 0.6
+        )
+        if #available(iOS 26, *) {
+            let style = Glass.regular.tint(.white.opacity(elevated ? 0.14 : 0.08))
+            glassEffect(interactive ? style.interactive() : style, in: shape)
+                .overlay(rim.allowsHitTesting(false))
+                .shadow(
+                    color: .black.opacity(elevated ? 0.32 : 0),
+                    radius: elevated ? 5 : 0,
+                    x: elevated ? -2 : 0,
+                    y: elevated ? 1 : 0
+                )
+        } else {
+            background(shape.fill(Color.white.opacity(elevated ? 0.22 : 0.14)))
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(rim.allowsHitTesting(false))
+                .shadow(
+                    color: .black.opacity(elevated ? 0.32 : 0),
+                    radius: elevated ? 5 : 0,
+                    x: elevated ? -2 : 0,
+                    y: elevated ? 1 : 0
+                )
+        }
+    }
 }
 
 struct MiniPadGlassContainer<Content: View>: View {

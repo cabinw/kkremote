@@ -39,6 +39,8 @@ struct MiniPadWorkspace<Video: View>: View {
     @State private var panelCollapsed = false
     @State private var outerCollapsed = true
     @State private var dockExpanded = false
+    @State private var topToolbarExpanded = false
+    @State private var minimapImage: UIImage? = nil
     @State private var trackpad = false
     @State private var cursor: CGPoint?
     @AppStorage("miniPadAutoKeyboardOnTextInput") private var autoKeyboardOnTextInput = true
@@ -125,6 +127,9 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private var sourceID: String { model.selectedRemoteWindow?.id ?? "" }
     private var lease: String { model.controlLease ?? "" }
+    private var minimapRefreshKey: String {
+        "\(showingSession)-\(!activeCollapsed)-\(hasLiveVideoFrame)-\(sourceID)"
+    }
 
     private var connectionStatusText: String {
         if model.windowBusy { return "正在打开画面…" }
@@ -179,6 +184,55 @@ struct MiniPadWorkspace<Video: View>: View {
                 } else {
                     controlsLayer(metrics: metrics, safeTop: effectiveSafeTop, safeBottom: effectiveSafeBottom)
                         .frame(width: size.width, height: size.height, alignment: .topLeading)
+
+                    // Layer 3.5: Top collapsible clear Liquid Glass handle & expanded toolbar
+                    if !isRecovering && recoveredElapsed == nil && !showingSessionPanel && !showingAllApps {
+                        if topToolbarExpanded {
+                            Color.black.opacity(0.001)
+                                .frame(width: size.width, height: size.height)
+                                .contentShape(Rectangle())
+                                .onTapGesture { collapseTopToolbar() }
+                        }
+
+                        MiniPadTopToolbar(
+                            expanded: topToolbarExpanded,
+                            trackpad: trackpad,
+                            panelCollapsed: activeCollapsed,
+                            voiceActive: model.remoteVoiceActive,
+                            onExpand: {
+                                withAnimation(reduceMotion ? .easeInOut(duration: 0.14) : .spring(response: 0.30, dampingFraction: 0.84)) {
+                                    topToolbarExpanded = true
+                                }
+                            },
+                            onCollapse: collapseTopToolbar,
+                            onVoice: {
+                                collapseTopToolbar()
+                                triggerVoiceInput()
+                            },
+                            onTrackpad: {
+                                collapseTopToolbar()
+                                expandPanel(trackpad: true)
+                            },
+                            onKeyboard: {
+                                collapseTopToolbar()
+                                expandPanel(trackpad: false)
+                            },
+                            onPaste: {
+                                collapseTopToolbar()
+                                pasteFromClipboardOrDraft()
+                            },
+                            onMore: {
+                                collapseTopToolbar()
+                                showingSessionPanel = true
+                            }
+                        )
+                        .padding(.top, max(effectiveSafeTop + 4, 8))
+                        .frame(width: size.width, height: size.height, alignment: .top)
+                        .animation(
+                            reduceMotion ? .easeInOut(duration: 0.14) : .spring(response: 0.30, dampingFraction: 0.84),
+                            value: topToolbarExpanded
+                        )
+                    }
                 }
 
                 // Layer 4: Overlays
@@ -279,6 +333,8 @@ struct MiniPadWorkspace<Video: View>: View {
                 panelCollapsed = false
                 outerCollapsed = true
                 dockExpanded = false
+                topToolbarExpanded = false
+                minimapImage = nil
                 visibleVoiceError = nil
             }
         }
@@ -313,6 +369,7 @@ struct MiniPadWorkspace<Video: View>: View {
             cursor = nil
             draft = nil
             activeDesktopDockKey = nil
+            minimapImage = nil
         }
         .onChange(of: model.track.map(ObjectIdentifier.init)) { old, new in
             if entrance == .openingSource, old != nil, old != new {
@@ -347,9 +404,21 @@ struct MiniPadWorkspace<Video: View>: View {
             if phase == .background {
                 draft = nil
                 arrowFlowerState = nil
+                topToolbarExpanded = false
                 if model.remoteVoiceActive {
                     model.stopRemoteVoiceInput()
                 }
+            }
+        }
+        .task(id: minimapRefreshKey) {
+            guard showingSession, !activeCollapsed, hasLiveVideoFrame, let snapshotController else { return }
+            while !Task.isCancelled {
+                snapshotController.captureThumbnail(maxDimension: 160) { img in
+                    if let img {
+                        minimapImage = img
+                    }
+                }
+                do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
             }
         }
         .onChange(of: model.remoteVoiceError) { _, newError in
@@ -452,10 +521,6 @@ struct MiniPadWorkspace<Video: View>: View {
                     innerPortraitPanel(metrics: metrics)
                         .environment(\.colorScheme, .dark)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                } else {
-                    collapsedPill(screenSize: metrics.screenSize, safeBottom: safeBottom)
-                        .environment(\.colorScheme, .dark)
-                        .transition(.opacity)
                 }
             }
             .animation(
@@ -469,10 +534,6 @@ struct MiniPadWorkspace<Video: View>: View {
                     innerLandscapeControls(metrics: metrics)
                         .environment(\.colorScheme, .dark)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                } else {
-                    collapsedPill(screenSize: metrics.screenSize, safeBottom: safeBottom)
-                        .environment(\.colorScheme, .dark)
-                        .transition(.opacity)
                 }
             }
             .animation(
@@ -537,6 +598,20 @@ struct MiniPadWorkspace<Video: View>: View {
     private func bottomToolbarLayer(metrics: MiniPadLayoutMetrics, compact: Bool, isOuter: Bool) -> some View {
         let catalog = DuoDockCatalog(model.remoteWindows, order: model.remoteDockOrder)
         let dockItems = makeDockItems(from: catalog)
+        let g = viewport.geometry
+        let sourceAspect: CGFloat? = g.isValid ? (g.source.width / g.source.height) : nil
+        let visibleRect = g.isValid
+            ? MiniPadMinimapMath.visibleNormalizedRect(
+                source: g.source,
+                viewport: g.viewport,
+                contentRect: g.contentRect,
+                scale: g.scale
+            )
+            : CGRect(x: 0, y: 0, width: 1, height: 1)
+        let cursorNormalized: CGPoint? = (trackpad && g.isValid)
+            ? cursor.flatMap { MiniPadMinimapMath.normalizedPoint(forCursor: $0, source: g.source) }
+            : nil
+
         let toggleDock = {
             withAnimation(reduceMotion ? .easeInOut(duration: 0.14) : .spring(response: 0.30, dampingFraction: 0.84)) {
                 dockExpanded.toggle()
@@ -559,7 +634,11 @@ struct MiniPadWorkspace<Video: View>: View {
                     trackpad: trackpad,
                     stickyModifiers: stickyModifiers,
                     dockApps: dockItems,
-                    defaultArrowDirection: defaultArrowDirection,
+                    sourceAspect: sourceAspect,
+                    visibleNormalizedRect: visibleRect,
+                    cursorNormalized: cursorNormalized,
+                    minimapImage: minimapImage,
+                    wallpaperJPEG: model.wallpaperJPEG,
                     onToggleDock: toggleDock,
                     onSelectApp: { item in handleDockItemTap(item, catalog: catalog) },
                     onAllApps: { showingAllApps = true },
@@ -568,8 +647,8 @@ struct MiniPadWorkspace<Video: View>: View {
                     onStickyLock: handleStickyLock,
                     onToggleTrackpad: toggleTrackpad,
                     onCollapse: collapsePanel,
-                    onMore: { showingSessionPanel = true },
-                    onArrowFlowerChange: { arrowFlowerState = $0 }
+                    onPanToNormalized: { viewport.setNormalizedViewportCenter($0) },
+                    onResetViewport: { viewport.fit() }
                 )
             } else {
                 MiniPadBottomToolbar(
@@ -578,7 +657,11 @@ struct MiniPadWorkspace<Video: View>: View {
                     stickyModifiers: stickyModifiers,
                     dockApps: dockItems,
                     compact: compact,
-                    defaultArrowDirection: defaultArrowDirection,
+                    sourceAspect: sourceAspect,
+                    visibleNormalizedRect: visibleRect,
+                    cursorNormalized: cursorNormalized,
+                    minimapImage: minimapImage,
+                    wallpaperJPEG: model.wallpaperJPEG,
                     onToggleDock: toggleDock,
                     onSelectApp: { item in handleDockItemTap(item, catalog: catalog) },
                     onAllApps: { showingAllApps = true },
@@ -587,8 +670,8 @@ struct MiniPadWorkspace<Video: View>: View {
                     onStickyLock: handleStickyLock,
                     onToggleTrackpad: toggleTrackpad,
                     onCollapse: collapsePanel,
-                    onMore: { showingSessionPanel = true },
-                    onArrowFlowerChange: { arrowFlowerState = $0 }
+                    onPanToNormalized: { viewport.setNormalizedViewportCenter($0) },
+                    onResetViewport: { viewport.fit() }
                 )
             }
         }
@@ -819,67 +902,33 @@ struct MiniPadWorkspace<Video: View>: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: trackpad)
     }
 
-    private func collapsedPill(screenSize: CGSize, safeBottom: CGFloat) -> some View {
-        let pill = HStack(spacing: 0) {
-            Button {
-                withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
-                    trackpad = false
-                    panelCollapsed = false
-                }
-            } label: {
-                Image(systemName: "keyboard")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 56, height: 46)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("展开键盘")
-            .accessibilityIdentifier("miniPadExpandKeyboard")
-
-            Button {
-                withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
-                    trackpad = true
-                    panelCollapsed = false
-                }
-            } label: {
-                Image(systemName: "rectangle.split.2x1")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 56, height: 46)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("展开触控板")
-            .accessibilityIdentifier("miniPadExpandTrackpad")
-
-            Rectangle()
-                .fill(.white.opacity(0.25))
-                .frame(width: 0.5, height: 22)
-                .padding(.horizontal, 4)
-
-            Button {
-                showingSessionPanel = true
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 46)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("会话与更多")
-            .accessibilityIdentifier("miniPadMore")
+    private func collapseTopToolbar() {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.14) : .spring(response: 0.28, dampingFraction: 0.88)) {
+            topToolbarExpanded = false
         }
-        .padding(.horizontal, 6)
-        .frame(height: 50)
-        .miniPadGlass(Capsule(), interactive: true)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("miniPadCollapsedPill")
+    }
 
-        let bottomInset = max(14, safeBottom)
-        return pill
-            .position(x: screenSize.width / 2, y: screenSize.height - bottomInset - 25)
+    private func expandPanel(trackpad enableTrackpad: Bool) {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.9)) {
+            trackpad = enableTrackpad
+            if isOuterDisplay {
+                outerCollapsed = false
+            } else {
+                panelCollapsed = false
+            }
+        }
+        if enableTrackpad, model.canControl, viewport.geometry.isValid {
+            model.queuePointerHover(point: pointer)
+        }
+    }
+
+    private func pasteFromClipboardOrDraft() {
+        let pasted = UIPasteboard.general.string ?? ""
+        if !pasted.isEmpty {
+            text(pasted)
+        } else {
+            openDraft(false)
+        }
     }
 
     // MARK: - Layer 4: Overlays

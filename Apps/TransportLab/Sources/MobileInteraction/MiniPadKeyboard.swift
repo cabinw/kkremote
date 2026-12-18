@@ -306,9 +306,256 @@ private struct MiniPadToolbarDivider: View {
 
     var body: some View {
         Rectangle()
-            .fill(.white.opacity(0.25))
+            .fill(.white.opacity(0.32))
             .frame(width: 0.5, height: height)
             .padding(.horizontal, 2)
+    }
+}
+
+/// Top collapsible Yosei-style clear Liquid Glass handle -> 5-icon pill bar.
+struct MiniPadTopToolbar: View {
+    let expanded: Bool
+    let trackpad: Bool
+    let panelCollapsed: Bool
+    let voiceActive: Bool
+    let onExpand: () -> Void
+    let onCollapse: () -> Void
+    let onVoice: () -> Void
+    let onTrackpad: () -> Void
+    let onKeyboard: () -> Void
+    let onPaste: () -> Void
+    let onMore: () -> Void
+
+    var body: some View {
+        Group {
+            if !expanded {
+                Button {
+                    MiniPadKeyboardFeedback.shared.play(.modifier)
+                    onExpand()
+                } label: {
+                    Capsule()
+                        .fill(.clear)
+                        .frame(width: 52, height: 10)
+                        .miniPadClearGlass(Capsule(), interactive: true)
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(.white.opacity(0.45), lineWidth: 0.6)
+                        }
+                        .shadow(color: .black.opacity(0.20), radius: 3, y: 1)
+                        .frame(width: 84, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("展开顶部工具栏")
+                .accessibilityIdentifier("miniPadTopBarHandle")
+                .transition(.scale(scale: 0.90).combined(with: .opacity))
+            } else {
+                HStack(spacing: 4) {
+                    topIconButton(
+                        icon: "waveform",
+                        label: voiceActive ? "停止电脑语音输入" : "电脑语音输入",
+                        tint: voiceActive ? .red : .primary,
+                        highlighted: voiceActive,
+                        highlightColor: Color.red.opacity(0.18),
+                        id: "miniPadTopVoice",
+                        action: onVoice
+                    )
+                    topIconButton(
+                        icon: "cursorarrow",
+                        label: "切换到触控板",
+                        tint: .primary,
+                        highlighted: trackpad && !panelCollapsed,
+                        highlightColor: Color.primary.opacity(0.12),
+                        id: "miniPadTopTrackpad",
+                        action: onTrackpad
+                    )
+                    topIconButton(
+                        icon: "keyboard",
+                        label: "切换到键盘",
+                        tint: .primary,
+                        highlighted: !trackpad && !panelCollapsed,
+                        highlightColor: Color.primary.opacity(0.12),
+                        id: "miniPadTopKeyboard",
+                        action: onKeyboard
+                    )
+                    topIconButton(
+                        icon: "doc.on.clipboard",
+                        label: "粘贴",
+                        tint: .primary,
+                        highlighted: false,
+                        highlightColor: .clear,
+                        id: "miniPadTopPaste",
+                        action: onPaste
+                    )
+                    topIconButton(
+                        icon: "ellipsis",
+                        label: "会话与更多",
+                        tint: .primary,
+                        highlighted: false,
+                        highlightColor: .clear,
+                        id: "miniPadMore",
+                        action: onMore
+                    )
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 46)
+                .miniPadClearGlass(Capsule(), interactive: true)
+                .overlay {
+                    Capsule()
+                        .strokeBorder(.white.opacity(0.45), lineWidth: 0.6)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                .gesture(
+                    DragGesture(minimumDistance: 12)
+                        .onEnded { value in
+                            if value.translation.height < -14 {
+                                onCollapse()
+                            }
+                        }
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("miniPadTopToolbar")
+                .transition(.scale(scale: 0.88).combined(with: .opacity))
+            }
+        }
+    }
+
+    private func topIconButton(
+        icon: String,
+        label: String,
+        tint: Color,
+        highlighted: Bool,
+        highlightColor: Color,
+        id: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            MiniPadKeyboardFeedback.shared.play(.modifier)
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 44, height: 40)
+                .background {
+                    if highlighted {
+                        Circle()
+                            .fill(highlightColor)
+                            .frame(width: 34, height: 34)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// Interactive desktop minimap preview showing the visible viewport rectangle & cursor.
+struct MiniPadViewportMinimap: View {
+    let thumbnail: UIImage?
+    let wallpaperJPEG: Data?
+    let visibleRect: CGRect
+    let cursorNormalized: CGPoint?
+    let size: CGSize
+    let cornerRadius: CGFloat
+    let onPanToNormalized: (CGPoint) -> Void
+    let onResetViewport: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let boxRadius = max(3, cornerRadius * 0.45)
+        let boxW = max(8, min(size.width - 2, visibleRect.width * size.width))
+        let boxH = max(8, min(size.height - 2, visibleRect.height * size.height))
+        let boxX = max(1, min(size.width - 1 - boxW, visibleRect.minX * size.width))
+        let boxY = max(1, min(size.height - 1 - boxH, visibleRect.minY * size.height))
+        let viewportBox = CGRect(x: boxX, y: boxY, width: boxW, height: boxH)
+
+        ZStack(alignment: .topLeading) {
+            minimapBackdrop
+                .frame(width: size.width, height: size.height)
+
+            Path { path in
+                path.addRect(CGRect(origin: .zero, size: size))
+                path.addRoundedRect(
+                    in: viewportBox,
+                    cornerSize: CGSize(width: boxRadius, height: boxRadius),
+                    style: .continuous
+                )
+            }
+            .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
+            .allowsHitTesting(false)
+
+            RoundedRectangle(cornerRadius: boxRadius, style: .continuous)
+                .strokeBorder(.white, lineWidth: 1.75)
+                .frame(width: viewportBox.width, height: viewportBox.height)
+                .position(x: viewportBox.midX, y: viewportBox.midY)
+                .allowsHitTesting(false)
+
+            if let cursorNormalized {
+                Circle()
+                    .fill(.white)
+                    .frame(width: 4, height: 4)
+                    .shadow(color: .black.opacity(0.55), radius: 1)
+                    .position(
+                        x: max(2, min(size.width - 2, cursorNormalized.x * size.width)),
+                        y: max(2, min(size.height - 2, cursorNormalized.y * size.height))
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(shape)
+        .overlay {
+            shape
+                .strokeBorder(.white.opacity(0.55), lineWidth: 0.9)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.32), radius: 5, x: -2, y: 1)
+        .contentShape(shape)
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    let nx = max(0, min(1, value.location.x / max(1, size.width)))
+                    let ny = max(0, min(1, value.location.y / max(1, size.height)))
+                    onPanToNormalized(CGPoint(x: nx, y: ny))
+                }
+        )
+        .highPriorityGesture(
+            TapGesture(count: 2)
+                .onEnded {
+                    MiniPadKeyboardFeedback.shared.play(.modifier)
+                    onResetViewport()
+                }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("桌面视图窗，拖动移动画面，双击重置缩放")
+        .accessibilityIdentifier("miniPadViewportPreview")
+    }
+
+    @ViewBuilder
+    private var minimapBackdrop: some View {
+        if let thumbnail {
+            Image(uiImage: thumbnail)
+                .resizable()
+                .scaledToFill()
+        } else if let wallpaperJPEG, let image = UIImage(data: wallpaperJPEG) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.14, green: 0.16, blue: 0.22),
+                    Color(red: 0.08, green: 0.09, blue: 0.13)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
     }
 }
 
@@ -437,7 +684,7 @@ private struct MiniPadYoseiDockCapsule: View {
         }
         .padding(2)
         .frame(height: barHeight)
-        .miniPadGlass(Capsule(), interactive: true)
+        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
         .animation(.spring(response: 0.30, dampingFraction: 0.84), value: dockExpanded)
     }
 
@@ -489,37 +736,20 @@ private struct MiniPadYoseiDockCapsule: View {
     }
 }
 
-private struct MiniPadScrollFadeMask: ViewModifier {
-    let active: Bool
-
-    func body(content: Content) -> some View {
-        if active {
-            content.mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0.0),
-                        .init(color: .black, location: 0.93),
-                        .init(color: .clear, location: 1.0)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            }
-        } else {
-            content
-        }
-    }
-}
-
-/// Unified Yosei-inspired Liquid Glass bottom toolbar with pinned left `esc`,
-/// scrollable Dock + shortcut capsules, and pinned right mode/panel controls.
+/// Two-layer Yosei-inspired Liquid Glass bottom toolbar:
+/// lower Z-layer scrollable Dock + shortcut strip with smooth right-edge fade,
+/// upper Z-layer permanently pinned mode toggle, collapse button, and desktop minimap.
 struct MiniPadBottomToolbar: View {
     let dockExpanded: Bool
     let trackpad: Bool
     let stickyModifiers: MiniPadStickyModifiers
     let dockApps: [MiniPadDockItem]
     var compact: Bool = false
-    var defaultArrowDirection: MiniPadArrowDirection = .right
+    var sourceAspect: CGFloat? = nil
+    var visibleNormalizedRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+    var cursorNormalized: CGPoint? = nil
+    var minimapImage: UIImage? = nil
+    var wallpaperJPEG: Data? = nil
     let onToggleDock: () -> Void
     let onSelectApp: (MiniPadDockItem) -> Void
     let onAllApps: () -> Void
@@ -528,186 +758,342 @@ struct MiniPadBottomToolbar: View {
     let onStickyLock: (String) -> Void
     let onToggleTrackpad: (Bool) -> Void
     let onCollapse: () -> Void
-    let onMore: () -> Void
-    var onArrowFlowerChange: (MiniPadArrowFlowerState?) -> Void = { _ in }
-
-    private var capsuleSpacing: CGFloat { compact ? 6 : 8 }
-    private var escWidth: CGFloat { compact ? 40 : 48 }
-    private var wideKeyWidth: CGFloat { compact ? 32 : 42 }
-    private var narrowKeyWidth: CGFloat { compact ? 25 : 34 }
-    private var arrowWidth: CGFloat { compact ? 30 : 36 }
-    private var stickyWidth: CGFloat { compact ? 28 : 36 }
-    private var modeSegmentWidth: CGFloat { compact ? 38 : 42 }
-    private var actionButtonWidth: CGFloat { compact ? 32 : 36 }
-    private var keyFontSize: CGFloat { compact ? 13.5 : 15 }
+    var onPanToNormalized: (CGPoint) -> Void = { _ in }
+    var onResetViewport: () -> Void = {}
 
     var body: some View {
-        MiniPadGlassContainer(spacing: capsuleSpacing) {
-            // 1. Pinned far left: esc capsule
-            Button {
-                MiniPadKeyboardFeedback.shared.play(.modifier)
-                onKey("escape", [])
-            } label: {
-                Text("esc")
-                    .font(.system(size: keyFontSize, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: escWidth, height: 40)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .padding(2)
-            .frame(height: 44)
-            .miniPadGlass(Capsule(), interactive: true)
-            .accessibilityLabel("退出")
-            .accessibilityIdentifier("miniPadShortcut-Escape")
-
-            // 2. Scrollable middle strip: Yosei Dock + Vibe shortcuts + Sticky modifiers
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: capsuleSpacing) {
-                    MiniPadYoseiDockCapsule(
-                        dockExpanded: dockExpanded,
-                        dockApps: dockApps,
-                        barHeight: 44,
-                        innerHeight: 40,
-                        gridFontSize: 15,
-                        stackFrontSize: 24,
-                        stackMidSize: 22,
-                        stackBackSize: 20,
-                        stackOffsets: (5, 9),
-                        expandedIconSize: 28,
-                        expandedIconSpacing: 8,
-                        buttonWidth: 34,
-                        dividerHeight: 22,
-                        onToggleDock: onToggleDock,
-                        onSelectApp: onSelectApp,
-                        onAllApps: onAllApps
-                    )
-
-                    // Vibe shortcuts capsule
-                    HStack(spacing: 0) {
-                        toolbarKey("⇧⇥", id: "ShiftTab", label: "切换模式", width: wideKeyWidth) { onKey("tab", ["shift"]) }
-                        toolbarKey("⌃C", id: "Interrupt", label: "中断", width: wideKeyWidth) { onKey("c", ["ctrl"]) }
-                        MiniPadToolbarDivider(height: 22)
-                        toolbarKey("/", id: "Slash", label: "斜杠", width: narrowKeyWidth) { onKey("/", []) }
-                        toolbarKey("@", id: "At", label: "艾特", width: narrowKeyWidth) { onKey("2", ["shift"]) }
-                        toolbarKey("⇧↵", id: "ShiftReturn", label: "换行", width: wideKeyWidth) { onKey("return", ["shift"]) }
-                        MiniPadToolbarDivider(height: 22)
-                        MiniPadArrowButton(
-                            defaultDirection: defaultArrowDirection,
-                            width: arrowWidth,
-                            height: 40,
-                            isCompact: compact,
-                            onSend: {
-                                MiniPadKeyboardFeedback.shared.play(.modifier)
-                                onKey($0.keyName, [])
-                            },
-                            onFlowerChange: onArrowFlowerChange
-                        )
-                    }
-                    .padding(2)
-                    .frame(height: 44)
-                    .miniPadGlass(Capsule(), interactive: true)
-
-                    // Sticky modifiers capsule
-                    HStack(spacing: 0) {
-                        stickyKey("⌃", modifier: "ctrl", id: "Control", label: "Control 修饰键")
-                        stickyKey("⌥", modifier: "opt", id: "Option", label: "Option 修饰键")
-                        stickyKey("⌘", modifier: "cmd", id: "Command", label: "Command 修饰键")
-                    }
-                    .padding(2)
-                    .frame(height: 44)
-                    .miniPadGlass(Capsule(), interactive: true)
-                }
-                .padding(.trailing, dockExpanded ? 14 : 0)
-            }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(MiniPadScrollFadeMask(active: dockExpanded))
-
-            // 3. Pinned far right: Keyboard / Trackpad toggle capsule
-            Button {
-                MiniPadKeyboardFeedback.shared.play(.modifier)
-                onToggleTrackpad(!trackpad)
-            } label: {
-                HStack(spacing: 0) {
-                    Image(systemName: "keyboard")
-                        .font(.system(size: compact ? 14 : 16, weight: .medium))
-                        .foregroundStyle(trackpad ? .white : .black)
-                        .frame(width: modeSegmentWidth, height: 40)
-                        .background {
-                            if !trackpad {
-                                Capsule().fill(.white.opacity(0.85))
-                            }
-                        }
-                    Image(systemName: "rectangle.split.2x1")
-                        .font(.system(size: compact ? 14 : 16, weight: .medium))
-                        .foregroundStyle(trackpad ? .black : .white)
-                        .frame(width: modeSegmentWidth, height: 40)
-                        .background {
-                            if trackpad {
-                                Capsule().fill(.white.opacity(0.85))
-                            }
-                        }
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(2)
-            .frame(height: 44)
-            .miniPadGlass(Capsule(), interactive: true)
-            .accessibilityLabel(trackpad ? "切换到键盘" : "切换到触控板")
-            .accessibilityIdentifier("miniPadInputMode")
-
-            // 4. Pinned far right: Collapse + More capsule
-            HStack(spacing: 0) {
-                Button {
-                    MiniPadKeyboardFeedback.shared.play(.modifier)
-                    onCollapse()
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: compact ? 14 : 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: actionButtonWidth, height: 40)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("收起键盘面板")
-                .accessibilityIdentifier("miniPadCollapsePanel")
-
-                MiniPadToolbarDivider(height: 22)
-
-                Button {
-                    MiniPadKeyboardFeedback.shared.play(.modifier)
-                    onMore()
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: compact ? 15 : 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: actionButtonWidth, height: 40)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("会话与更多")
-                .accessibilityIdentifier("miniPadMore")
-            }
-            .padding(2)
-            .frame(height: 44)
-            .miniPadGlass(Capsule(), interactive: true)
-        }
-        .frame(height: 44)
+        MiniPadYoseiTwoLayerToolbar(
+            dockExpanded: dockExpanded,
+            trackpad: trackpad,
+            stickyModifiers: stickyModifiers,
+            dockApps: dockApps,
+            compact: compact,
+            isOuter: false,
+            sourceAspect: sourceAspect,
+            visibleNormalizedRect: visibleNormalizedRect,
+            cursorNormalized: cursorNormalized,
+            minimapImage: minimapImage,
+            wallpaperJPEG: wallpaperJPEG,
+            onToggleDock: onToggleDock,
+            onSelectApp: onSelectApp,
+            onAllApps: onAllApps,
+            onKey: onKey,
+            onStickyTap: onStickyTap,
+            onStickyLock: onStickyLock,
+            onToggleTrackpad: onToggleTrackpad,
+            onCollapse: onCollapse,
+            onPanToNormalized: onPanToNormalized,
+            onResetViewport: onResetViewport
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadBottomToolbar")
     }
+}
 
-    private func toolbarKey(_ title: String, id: String, label: String, width: CGFloat, action: @escaping () -> Void) -> some View {
+/// Compact 36 pt two-layer Yosei-inspired bottom toolbar for Duo outer display forms.
+struct MiniPadOuterBottomToolbar: View {
+    let dockExpanded: Bool
+    let trackpad: Bool
+    let stickyModifiers: MiniPadStickyModifiers
+    let dockApps: [MiniPadDockItem]
+    var sourceAspect: CGFloat? = nil
+    var visibleNormalizedRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+    var cursorNormalized: CGPoint? = nil
+    var minimapImage: UIImage? = nil
+    var wallpaperJPEG: Data? = nil
+    let onToggleDock: () -> Void
+    let onSelectApp: (MiniPadDockItem) -> Void
+    let onAllApps: () -> Void
+    let onKey: (String, [String]) -> Void
+    let onStickyTap: (String) -> Void
+    let onStickyLock: (String) -> Void
+    let onToggleTrackpad: (Bool) -> Void
+    let onCollapse: () -> Void
+    var onPanToNormalized: (CGPoint) -> Void = { _ in }
+    var onResetViewport: () -> Void = {}
+
+    var body: some View {
+        MiniPadYoseiTwoLayerToolbar(
+            dockExpanded: dockExpanded,
+            trackpad: trackpad,
+            stickyModifiers: stickyModifiers,
+            dockApps: dockApps,
+            compact: true,
+            isOuter: true,
+            sourceAspect: sourceAspect,
+            visibleNormalizedRect: visibleNormalizedRect,
+            cursorNormalized: cursorNormalized,
+            minimapImage: minimapImage,
+            wallpaperJPEG: wallpaperJPEG,
+            onToggleDock: onToggleDock,
+            onSelectApp: onSelectApp,
+            onAllApps: onAllApps,
+            onKey: onKey,
+            onStickyTap: onStickyTap,
+            onStickyLock: onStickyLock,
+            onToggleTrackpad: onToggleTrackpad,
+            onCollapse: onCollapse,
+            onPanToNormalized: onPanToNormalized,
+            onResetViewport: onResetViewport
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("miniPadOuterBottomToolbar")
+    }
+}
+
+private struct MiniPadYoseiTwoLayerToolbar: View {
+    let dockExpanded: Bool
+    let trackpad: Bool
+    let stickyModifiers: MiniPadStickyModifiers
+    let dockApps: [MiniPadDockItem]
+    let compact: Bool
+    let isOuter: Bool
+    let sourceAspect: CGFloat?
+    let visibleNormalizedRect: CGRect
+    let cursorNormalized: CGPoint?
+    let minimapImage: UIImage?
+    let wallpaperJPEG: Data?
+    let onToggleDock: () -> Void
+    let onSelectApp: (MiniPadDockItem) -> Void
+    let onAllApps: () -> Void
+    let onKey: (String, [String]) -> Void
+    let onStickyTap: (String) -> Void
+    let onStickyLock: (String) -> Void
+    let onToggleTrackpad: (Bool) -> Void
+    let onCollapse: () -> Void
+    let onPanToNormalized: (CGPoint) -> Void
+    let onResetViewport: () -> Void
+
+    private var barHeight: CGFloat { isOuter ? 36 : 44 }
+    private var innerHeight: CGFloat { barHeight - 4 }
+    private var circleSize: CGFloat { barHeight }
+    private var rightGap: CGFloat { isOuter ? 5 : 6 }
+    private var previewGap: CGFloat { isOuter ? 6 : 8 }
+    private var fadeWidth: CGFloat { isOuter ? 20 : 28 }
+    private var capsuleSpacing: CGFloat { isOuter ? 5 : (compact ? 6 : 8) }
+    private var escWidth: CGFloat { isOuter ? 38 : (compact ? 40 : 48) }
+    private var switcherWidth: CGFloat { isOuter ? 34 : (compact ? 38 : 42) }
+    private var modifierWidth: CGFloat { isOuter ? 25 : (compact ? 32 : 36) }
+    private var arrowWidth: CGFloat { isOuter ? 24 : (compact ? 28 : 34) }
+    private var quickWideWidth: CGFloat { isOuter ? 30 : (compact ? 34 : 40) }
+    private var quickNarrowWidth: CGFloat { isOuter ? 22 : (compact ? 26 : 32) }
+    private var keyFontSize: CGFloat { isOuter ? 12.5 : (compact ? 14 : 15) }
+    private var iconFontSize: CGFloat { isOuter ? 14 : 17 }
+
+    var body: some View {
+        let minimapWidth = MiniPadMinimapMath.previewWidth(
+            forHeight: barHeight,
+            sourceAspect: sourceAspect,
+            minWidth: isOuter ? 32 : 38,
+            maxWidth: isOuter ? 42 : 52
+        )
+        let pinnedRightWidth = circleSize * 2 + rightGap + previewGap + minimapWidth
+
+        GeometryReader { proxy in
+            let totalWidth = max(pinnedRightWidth + 40, proxy.size.width)
+            let opaqueEnd = max(0, min(1, (totalWidth - pinnedRightWidth - fadeWidth) / totalWidth))
+            let transparentStart = max(opaqueEnd, min(1, (totalWidth - pinnedRightWidth + 4) / totalWidth))
+
+            ZStack(alignment: .trailing) {
+                // Lower Z-layer: horizontally scrollable left capsules masked before pinned cluster
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: capsuleSpacing) {
+                        // 1. Esc capsule
+                        Button {
+                            MiniPadKeyboardFeedback.shared.play(.modifier)
+                            onKey("escape", [])
+                        } label: {
+                            Text("esc")
+                                .font(.system(size: keyFontSize, weight: .medium))
+                                .foregroundStyle(.white)
+                                .frame(width: escWidth, height: innerHeight)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(2)
+                        .frame(height: barHeight)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+                        .accessibilityLabel("退出")
+                        .accessibilityIdentifier("miniPadShortcut-Escape")
+
+                        // 2. Yosei Dock capsule
+                        MiniPadYoseiDockCapsule(
+                            dockExpanded: dockExpanded,
+                            dockApps: dockApps,
+                            barHeight: barHeight,
+                            innerHeight: innerHeight,
+                            gridFontSize: isOuter ? 13 : 15,
+                            stackFrontSize: isOuter ? 18 : 24,
+                            stackMidSize: isOuter ? 16 : 22,
+                            stackBackSize: isOuter ? 14 : 20,
+                            stackOffsets: isOuter ? (4, 7) : (5, 9),
+                            expandedIconSize: isOuter ? 24 : 28,
+                            expandedIconSpacing: isOuter ? 6 : 8,
+                            buttonWidth: isOuter ? 28 : 34,
+                            dividerHeight: isOuter ? 18 : 22,
+                            onToggleDock: onToggleDock,
+                            onSelectApp: onSelectApp,
+                            onAllApps: onAllApps
+                        )
+
+                        // 3. Window / Desktop Switcher capsule
+                        Button {
+                            MiniPadKeyboardFeedback.shared.play(.modifier)
+                            onAllApps()
+                        } label: {
+                            Image(systemName: "macwindow")
+                                .font(.system(size: iconFontSize, weight: .medium))
+                                .foregroundStyle(.white)
+                                .frame(width: switcherWidth, height: innerHeight)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(2)
+                        .frame(height: barHeight)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+                        .accessibilityLabel("切换窗口或桌面")
+                        .accessibilityIdentifier("miniPadWindowSwitcher")
+
+                        // 4. Modifiers capsule (Tab, Ctrl, Opt, Shift, Cmd)
+                        HStack(spacing: 0) {
+                            toolbarKey("⇥", id: "Tab", label: "Tab", width: modifierWidth) { onKey("tab", []) }
+                            stickyKey("⌃", modifier: "ctrl", id: "Control", label: "Control 修饰键")
+                            stickyKey("⌥", modifier: "opt", id: "Option", label: "Option 修饰键")
+                            stickyKey("⇧", modifier: "shift", id: "Shift", label: "Shift 修饰键")
+                            stickyKey("⌘", modifier: "cmd", id: "Command", label: "Command 修饰键")
+                        }
+                        .padding(2)
+                        .frame(height: barHeight)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+
+                        // 5. Four-way arrows capsule
+                        HStack(spacing: 0) {
+                            toolbarKey("←", id: "ArrowLeft", label: "左", width: arrowWidth) { onKey("left", []) }
+                            toolbarKey("↑", id: "ArrowUp", label: "上", width: arrowWidth) { onKey("up", []) }
+                            toolbarKey("↓", id: "ArrowDown", label: "下", width: arrowWidth) { onKey("down", []) }
+                            toolbarKey("→", id: "ArrowRight", label: "右", width: arrowWidth) { onKey("right", []) }
+                        }
+                        .padding(2)
+                        .frame(height: barHeight)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+
+                        // 6. Quick Actions & Coding Shortcuts capsule
+                        HStack(spacing: 0) {
+                            toolbarKey("", icon: "arrow.uturn.backward", id: "Undo", label: "撤销", width: quickWideWidth) { onKey("z", ["cmd"]) }
+                            MiniPadToolbarDivider(height: isOuter ? 18 : 22)
+                            toolbarKey("⇧⇥", id: "ShiftTab", label: "切换模式", width: quickWideWidth) { onKey("tab", ["shift"]) }
+                            toolbarKey("⌃C", id: "Interrupt", label: "中断", width: quickWideWidth) { onKey("c", ["ctrl"]) }
+                            MiniPadToolbarDivider(height: isOuter ? 18 : 22)
+                            toolbarKey("/", id: "Slash", label: "斜杠", width: quickNarrowWidth) { onKey("/", []) }
+                            toolbarKey("@", id: "At", label: "艾特", width: quickNarrowWidth) { onKey("2", ["shift"]) }
+                            toolbarKey("⇧↵", id: "ShiftReturn", label: "换行", width: quickWideWidth) { onKey("return", ["shift"]) }
+                            toolbarKey("↵", id: "Return", label: "回车", width: quickWideWidth) { onKey("return", []) }
+                        }
+                        .padding(2)
+                        .frame(height: barHeight)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+                    }
+                    .padding(.trailing, pinnedRightWidth + fadeWidth + 8)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .frame(width: totalWidth, height: barHeight, alignment: .leading)
+                .mask {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: opaqueEnd),
+                            .init(color: .clear, location: transparentStart),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                }
+                .zIndex(0)
+
+                // Upper Z-layer: permanently pinned right circular controls + live viewport minimap
+                HStack(spacing: 0) {
+                    Button {
+                        MiniPadKeyboardFeedback.shared.play(.modifier)
+                        onToggleTrackpad(!trackpad)
+                    } label: {
+                        Image(systemName: trackpad ? "keyboard" : "rectangle.split.2x1")
+                            .font(.system(size: iconFontSize, weight: .medium))
+                            .foregroundStyle(trackpad ? Color(red: 0.839, green: 0.922, blue: 1.0) : .white)
+                            .frame(width: circleSize, height: circleSize)
+                            .background {
+                                if trackpad {
+                                    Circle()
+                                        .fill(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.24))
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.65), lineWidth: 0.8)
+                                        )
+                                }
+                            }
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .miniPadToolbarGlass(Circle(), elevated: true, interactive: true)
+                    .accessibilityLabel(trackpad ? "切换到键盘" : "切换到触控板")
+                    .accessibilityIdentifier("miniPadInputMode")
+
+                    Spacer().frame(width: rightGap)
+
+                    Button {
+                        MiniPadKeyboardFeedback.shared.play(.modifier)
+                        onCollapse()
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.system(size: iconFontSize, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: circleSize, height: circleSize)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .miniPadToolbarGlass(Circle(), elevated: true, interactive: true)
+                    .accessibilityLabel("收起键盘面板")
+                    .accessibilityIdentifier("miniPadCollapsePanel")
+
+                    Spacer().frame(width: previewGap)
+
+                    MiniPadViewportMinimap(
+                        thumbnail: minimapImage,
+                        wallpaperJPEG: wallpaperJPEG,
+                        visibleRect: visibleNormalizedRect,
+                        cursorNormalized: cursorNormalized,
+                        size: CGSize(width: minimapWidth, height: barHeight),
+                        cornerRadius: isOuter ? 8 : 10,
+                        onPanToNormalized: onPanToNormalized,
+                        onResetViewport: onResetViewport
+                    )
+                }
+                .frame(width: pinnedRightWidth, height: barHeight, alignment: .trailing)
+                .background(Color.black.opacity(0.001))
+                .zIndex(1)
+            }
+            .frame(width: totalWidth, height: barHeight)
+        }
+        .frame(height: barHeight)
+    }
+
+    private func toolbarKey(_ title: String, icon: String? = nil, id: String, label: String, width: CGFloat, action: @escaping () -> Void) -> some View {
         Button {
             MiniPadKeyboardFeedback.shared.play(.modifier)
             action()
         } label: {
-            Text(verbatim: title)
-                .font(.system(size: keyFontSize, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: width, height: 40)
-                .contentShape(Capsule())
+            Group {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: isOuter ? 13 : 15, weight: .medium))
+                } else {
+                    Text(verbatim: title)
+                        .font(.system(size: keyFontSize, weight: .medium))
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(width: width, height: innerHeight)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -724,12 +1110,15 @@ struct MiniPadBottomToolbar: View {
             Text(verbatim: title)
                 .font(.system(size: keyFontSize, weight: .medium))
                 .foregroundStyle(active ? Color(red: 0.839, green: 0.922, blue: 1.0) : .white)
-                .frame(width: stickyWidth, height: 40)
+                .frame(width: modifierWidth, height: innerHeight)
                 .background {
                     if active {
                         Capsule()
-                            .fill(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.25))
-                            .overlay(Capsule().strokeBorder(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.50), lineWidth: 0.5))
+                            .fill(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.28))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.60), lineWidth: 0.6)
+                            )
                     }
                 }
                 .contentShape(Capsule())
@@ -739,198 +1128,6 @@ struct MiniPadBottomToolbar: View {
             LongPressGesture(minimumDuration: 0.45)
                 .onEnded { _ in onStickyLock(modifier) }
         )
-        .accessibilityLabel(label)
-        .accessibilityIdentifier("miniPadShortcut-\(id)")
-    }
-}
-
-/// Compact 36 pt Yosei-inspired bottom toolbar for Duo outer display forms.
-struct MiniPadOuterBottomToolbar: View {
-    let dockExpanded: Bool
-    let trackpad: Bool
-    let stickyModifiers: MiniPadStickyModifiers
-    let dockApps: [MiniPadDockItem]
-    var defaultArrowDirection: MiniPadArrowDirection = .right
-    let onToggleDock: () -> Void
-    let onSelectApp: (MiniPadDockItem) -> Void
-    let onAllApps: () -> Void
-    let onKey: (String, [String]) -> Void
-    let onStickyTap: (String) -> Void
-    let onStickyLock: (String) -> Void
-    let onToggleTrackpad: (Bool) -> Void
-    let onCollapse: () -> Void
-    var onMore: () -> Void = {}
-    var onArrowFlowerChange: (MiniPadArrowFlowerState?) -> Void = { _ in }
-
-    var body: some View {
-        MiniPadGlassContainer(spacing: 5) {
-            // 1. Pinned far left: esc capsule
-            Button {
-                MiniPadKeyboardFeedback.shared.play(.modifier)
-                onKey("escape", [])
-            } label: {
-                Text("esc")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 32)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .padding(2)
-            .frame(height: 36)
-            .miniPadGlass(Capsule(), interactive: true)
-            .accessibilityLabel("退出")
-            .accessibilityIdentifier("miniPadShortcut-Escape")
-
-            // 2. Scrollable middle strip: Yosei Dock + compact shortcuts + Command sticky
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    MiniPadYoseiDockCapsule(
-                        dockExpanded: dockExpanded,
-                        dockApps: dockApps,
-                        barHeight: 36,
-                        innerHeight: 32,
-                        gridFontSize: 13,
-                        stackFrontSize: 18,
-                        stackMidSize: 16,
-                        stackBackSize: 14,
-                        stackOffsets: (4, 7),
-                        expandedIconSize: 24,
-                        expandedIconSpacing: 6,
-                        buttonWidth: 28,
-                        dividerHeight: 18,
-                        onToggleDock: onToggleDock,
-                        onSelectApp: onSelectApp,
-                        onAllApps: onAllApps
-                    )
-
-                    HStack(spacing: 0) {
-                        compactKey("⇧⇥", id: "ShiftTab", label: "切换模式", width: 30) { onKey("tab", ["shift"]) }
-                        compactKey("⌃C", id: "Interrupt", label: "中断", width: 30) { onKey("c", ["ctrl"]) }
-                        compactKey("/", id: "Slash", label: "斜杠", width: 22) { onKey("/", []) }
-                        compactKey("@", id: "At", label: "艾特", width: 22) { onKey("2", ["shift"]) }
-                        compactKey("⇧↵", id: "ShiftReturn", label: "换行", width: 30) { onKey("return", ["shift"]) }
-                        MiniPadArrowButton(
-                            defaultDirection: defaultArrowDirection,
-                            width: 26,
-                            height: 32,
-                            isCompact: true,
-                            onSend: {
-                                MiniPadKeyboardFeedback.shared.play(.modifier)
-                                onKey($0.keyName, [])
-                            },
-                            onFlowerChange: onArrowFlowerChange
-                        )
-                    }
-                    .padding(2)
-                    .frame(height: 36)
-                    .miniPadGlass(Capsule(), interactive: true)
-
-                    let cmdActive = stickyModifiers.cmd != .off || stickyModifiers.ctrl != .off || stickyModifiers.opt != .off
-                    Button {
-                        MiniPadKeyboardFeedback.shared.play(.modifier)
-                        onStickyTap("cmd")
-                    } label: {
-                        Text(verbatim: "⌘")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(cmdActive ? Color(red: 0.839, green: 0.922, blue: 1.0) : .white)
-                            .frame(width: 30, height: 32)
-                            .background {
-                                if cmdActive {
-                                    Capsule().fill(Color(red: 0.435, green: 0.706, blue: 1.0).opacity(0.25))
-                                }
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("⌃ Control") { onStickyTap("ctrl") }
-                        Button("⌥ Option") { onStickyTap("opt") }
-                        Button(stickyModifiers.cmd == .locked ? "解锁 ⌘" : "锁定 ⌘") { onStickyLock("cmd") }
-                    }
-                    .padding(2)
-                    .frame(height: 36)
-                    .miniPadGlass(Capsule(), interactive: true)
-                    .accessibilityLabel("Command 修饰键")
-                    .accessibilityIdentifier("miniPadShortcut-Command")
-                }
-                .padding(.trailing, dockExpanded ? 10 : 0)
-            }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(MiniPadScrollFadeMask(active: dockExpanded))
-
-            // 3. Pinned far right: mode toggle capsule
-            Button {
-                MiniPadKeyboardFeedback.shared.play(.modifier)
-                onToggleTrackpad(!trackpad)
-            } label: {
-                Image(systemName: trackpad ? "keyboard" : "rectangle.split.2x1")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .padding(2)
-            .frame(height: 36)
-            .miniPadGlass(Capsule(), interactive: true)
-            .accessibilityLabel(trackpad ? "切换到键盘" : "切换到触控板")
-            .accessibilityIdentifier("miniPadInputMode")
-
-            // 4. Pinned far right: Collapse + More capsule
-            HStack(spacing: 0) {
-                Button {
-                    MiniPadKeyboardFeedback.shared.play(.modifier)
-                    onCollapse()
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 32)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("收起键盘面板")
-                .accessibilityIdentifier("miniPadCollapsePanel")
-
-                MiniPadToolbarDivider(height: 18)
-
-                Button {
-                    MiniPadKeyboardFeedback.shared.play(.modifier)
-                    onMore()
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 32)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("会话与更多")
-                .accessibilityIdentifier("miniPadMore")
-            }
-            .padding(2)
-            .frame(height: 36)
-            .miniPadGlass(Capsule(), interactive: true)
-        }
-        .frame(height: 36)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("miniPadOuterBottomToolbar")
-    }
-
-    private func compactKey(_ title: String, id: String, label: String, width: CGFloat, action: @escaping () -> Void) -> some View {
-        Button {
-            MiniPadKeyboardFeedback.shared.play(.modifier)
-            action()
-        } label: {
-            Text(verbatim: title)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: width, height: 32)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier("miniPadShortcut-\(id)")
     }
