@@ -29,36 +29,61 @@ extension View {
 
     @ViewBuilder
     func miniPadToolbarGlass<S: InsettableShape>(_ shape: S, elevated: Bool = false, interactive: Bool = true) -> some View {
+        let sheen = shape.fill(
+            LinearGradient(
+                colors: [
+                    .white.opacity(elevated ? 0.22 : 0.14),
+                    .white.opacity(0.02),
+                    .white.opacity(elevated ? 0.10 : 0.06)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
         let rim = shape.strokeBorder(
             LinearGradient(
                 colors: [
-                    .white.opacity(elevated ? 0.52 : 0.36),
-                    .white.opacity(0.10),
-                    .white.opacity(elevated ? 0.28 : 0.18)
+                    .white.opacity(elevated ? 0.68 : 0.44),
+                    .white.opacity(0.12),
+                    .white.opacity(elevated ? 0.36 : 0.24)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             ),
-            lineWidth: elevated ? 0.8 : 0.6
+            lineWidth: elevated ? 0.9 : 0.7
         )
         if #available(iOS 26, *) {
-            let style = Glass.regular.tint(.white.opacity(elevated ? 0.14 : 0.08))
+            let style = Glass.regular.tint(.white.opacity(elevated ? 0.20 : 0.11))
             glassEffect(interactive ? style.interactive() : style, in: shape)
+                .overlay(sheen.allowsHitTesting(false))
                 .overlay(rim.allowsHitTesting(false))
                 .shadow(
-                    color: .black.opacity(elevated ? 0.32 : 0),
-                    radius: elevated ? 5 : 0,
-                    x: elevated ? -2 : 0,
+                    color: .black.opacity(elevated ? 0.42 : 0),
+                    radius: elevated ? 7 : 0,
+                    x: elevated ? -3 : 0,
+                    y: elevated ? 2 : 0
+                )
+                .shadow(
+                    color: .black.opacity(elevated ? 0.22 : 0),
+                    radius: elevated ? 1.5 : 0,
+                    x: 0,
                     y: elevated ? 1 : 0
                 )
         } else {
-            background(shape.fill(Color.white.opacity(elevated ? 0.22 : 0.14)))
+            background(shape.fill(Color.white.opacity(elevated ? 0.26 : 0.16)))
                 .background(.ultraThinMaterial, in: shape)
+                .overlay(sheen.allowsHitTesting(false))
                 .overlay(rim.allowsHitTesting(false))
                 .shadow(
-                    color: .black.opacity(elevated ? 0.32 : 0),
-                    radius: elevated ? 5 : 0,
-                    x: elevated ? -2 : 0,
+                    color: .black.opacity(elevated ? 0.42 : 0),
+                    radius: elevated ? 7 : 0,
+                    x: elevated ? -3 : 0,
+                    y: elevated ? 2 : 0
+                )
+                .shadow(
+                    color: .black.opacity(elevated ? 0.22 : 0),
+                    radius: elevated ? 1.5 : 0,
+                    x: 0,
                     y: elevated ? 1 : 0
                 )
         }

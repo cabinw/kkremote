@@ -334,14 +334,31 @@ struct MiniPadTopToolbar: View {
                     onExpand()
                 } label: {
                     Capsule()
-                        .fill(.clear)
-                        .frame(width: 52, height: 10)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    .white.opacity(0.42),
+                                    .white.opacity(0.08),
+                                    .white.opacity(0.20)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: 54, height: 11)
                         .miniPadClearGlass(Capsule(), interactive: true)
                         .overlay {
                             Capsule()
-                                .strokeBorder(.white.opacity(0.45), lineWidth: 0.6)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [.white.opacity(0.65), .white.opacity(0.25)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 0.8
+                                )
                         }
-                        .shadow(color: .black.opacity(0.20), radius: 3, y: 1)
+                        .shadow(color: .black.opacity(0.26), radius: 4, y: 1.5)
                         .frame(width: 84, height: 34)
                         .contentShape(Rectangle())
                 }
@@ -350,13 +367,14 @@ struct MiniPadTopToolbar: View {
                 .accessibilityIdentifier("miniPadTopBarHandle")
                 .transition(.scale(scale: 0.90).combined(with: .opacity))
             } else {
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     topIconButton(
                         icon: "waveform",
                         label: voiceActive ? "停止电脑语音输入" : "电脑语音输入",
                         tint: voiceActive ? .red : .primary,
                         highlighted: voiceActive,
                         highlightColor: Color.red.opacity(0.18),
+                        ringColor: Color.red.opacity(0.28),
                         id: "miniPadTopVoice",
                         action: onVoice
                     )
@@ -366,6 +384,7 @@ struct MiniPadTopToolbar: View {
                         tint: .primary,
                         highlighted: trackpad && !panelCollapsed,
                         highlightColor: Color.primary.opacity(0.12),
+                        ringColor: Color.primary.opacity(0.16),
                         id: "miniPadTopTrackpad",
                         action: onTrackpad
                     )
@@ -375,6 +394,7 @@ struct MiniPadTopToolbar: View {
                         tint: .primary,
                         highlighted: !trackpad && !panelCollapsed,
                         highlightColor: Color.primary.opacity(0.12),
+                        ringColor: Color.primary.opacity(0.16),
                         id: "miniPadTopKeyboard",
                         action: onKeyboard
                     )
@@ -384,6 +404,7 @@ struct MiniPadTopToolbar: View {
                         tint: .primary,
                         highlighted: false,
                         highlightColor: .clear,
+                        ringColor: .clear,
                         id: "miniPadTopPaste",
                         action: onPaste
                     )
@@ -393,19 +414,38 @@ struct MiniPadTopToolbar: View {
                         tint: .primary,
                         highlighted: false,
                         highlightColor: .clear,
+                        ringColor: .clear,
                         id: "miniPadMore",
                         action: onMore
                     )
                 }
-                .padding(.horizontal, 8)
-                .frame(height: 46)
+                .padding(.horizontal, 12)
+                .frame(height: 48)
                 .miniPadClearGlass(Capsule(), interactive: true)
                 .overlay {
                     Capsule()
-                        .strokeBorder(.white.opacity(0.45), lineWidth: 0.6)
+                        .fill(
+                            LinearGradient(
+                                colors: [.white.opacity(0.18), .clear, .white.opacity(0.06)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
                         .allowsHitTesting(false)
                 }
-                .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                .overlay {
+                    Capsule()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.65), .white.opacity(0.22)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.8
+                        )
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
                 .gesture(
                     DragGesture(minimumDistance: 12)
                         .onEnded { value in
@@ -427,6 +467,7 @@ struct MiniPadTopToolbar: View {
         tint: Color,
         highlighted: Bool,
         highlightColor: Color,
+        ringColor: Color,
         id: String,
         action: @escaping () -> Void
     ) -> some View {
@@ -435,14 +476,18 @@ struct MiniPadTopToolbar: View {
             action()
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 44, height: 40)
+                .frame(width: 44, height: 42)
                 .background {
                     if highlighted {
                         Circle()
                             .fill(highlightColor)
-                            .frame(width: 34, height: 34)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(ringColor, lineWidth: 0.6)
+                            )
+                            .frame(width: 36, height: 36)
                     }
                 }
                 .contentShape(Capsule())
@@ -453,7 +498,7 @@ struct MiniPadTopToolbar: View {
     }
 }
 
-/// Interactive desktop minimap preview showing the visible viewport rectangle & cursor.
+/// Interactive desktop minimap preview showing the visible viewport rectangle & cursor inside a frosted glass collar.
 struct MiniPadViewportMinimap: View {
     let thumbnail: UIImage?
     let wallpaperJPEG: Data?
@@ -464,63 +509,84 @@ struct MiniPadViewportMinimap: View {
     let onPanToNormalized: (CGPoint) -> Void
     let onResetViewport: () -> Void
 
+    @State private var isDragging = false
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let boxRadius = max(3, cornerRadius * 0.45)
-        let boxW = max(8, min(size.width - 2, visibleRect.width * size.width))
-        let boxH = max(8, min(size.height - 2, visibleRect.height * size.height))
-        let boxX = max(1, min(size.width - 1 - boxW, visibleRect.minX * size.width))
-        let boxY = max(1, min(size.height - 1 - boxH, visibleRect.minY * size.height))
+        let bezel: CGFloat = cornerRadius >= 9 ? 2.5 : 2.0
+        let outerShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let innerSize = CGSize(width: max(8, size.width - bezel * 2), height: max(8, size.height - bezel * 2))
+        let innerRadius = max(3, cornerRadius - bezel)
+        let innerShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
+        let boxRadius = max(2.5, innerRadius * 0.45)
+        let boxW = max(8, min(innerSize.width - 2, visibleRect.width * innerSize.width))
+        let boxH = max(8, min(innerSize.height - 2, visibleRect.height * innerSize.height))
+        let boxX = max(1, min(innerSize.width - 1 - boxW, visibleRect.minX * innerSize.width))
+        let boxY = max(1, min(innerSize.height - 1 - boxH, visibleRect.minY * innerSize.height))
         let viewportBox = CGRect(x: boxX, y: boxY, width: boxW, height: boxH)
 
-        ZStack(alignment: .topLeading) {
-            minimapBackdrop
+        ZStack {
+            outerShape
+                .fill(.clear)
                 .frame(width: size.width, height: size.height)
+                .miniPadToolbarGlass(outerShape, elevated: true, interactive: false)
 
-            Path { path in
-                path.addRect(CGRect(origin: .zero, size: size))
-                path.addRoundedRect(
-                    in: viewportBox,
-                    cornerSize: CGSize(width: boxRadius, height: boxRadius),
-                    style: .continuous
-                )
-            }
-            .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
-            .allowsHitTesting(false)
+            ZStack(alignment: .topLeading) {
+                minimapBackdrop(innerSize: innerSize)
+                    .frame(width: innerSize.width, height: innerSize.height)
 
-            RoundedRectangle(cornerRadius: boxRadius, style: .continuous)
-                .strokeBorder(.white, lineWidth: 1.75)
-                .frame(width: viewportBox.width, height: viewportBox.height)
-                .position(x: viewportBox.midX, y: viewportBox.midY)
+                Path { path in
+                    path.addRect(CGRect(origin: .zero, size: innerSize))
+                    path.addRoundedRect(
+                        in: viewportBox,
+                        cornerSize: CGSize(width: boxRadius, height: boxRadius),
+                        style: .continuous
+                    )
+                }
+                .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
                 .allowsHitTesting(false)
 
-            if let cursorNormalized {
-                Circle()
-                    .fill(.white)
-                    .frame(width: 4, height: 4)
-                    .shadow(color: .black.opacity(0.55), radius: 1)
-                    .position(
-                        x: max(2, min(size.width - 2, cursorNormalized.x * size.width)),
-                        y: max(2, min(size.height - 2, cursorNormalized.y * size.height))
-                    )
+                RoundedRectangle(cornerRadius: boxRadius, style: .continuous)
+                    .strokeBorder(.white, lineWidth: isDragging ? 2.1 : 1.75)
+                    .shadow(color: .black.opacity(0.55), radius: 1.5)
+                    .frame(width: viewportBox.width, height: viewportBox.height)
+                    .position(x: viewportBox.midX, y: viewportBox.midY)
+                    .allowsHitTesting(false)
+
+                if let cursorNormalized {
+                    Circle()
+                        .fill(.white)
+                        .overlay(Circle().stroke(.black.opacity(0.55), lineWidth: 0.6))
+                        .frame(width: 4.5, height: 4.5)
+                        .shadow(color: .black.opacity(0.55), radius: 1)
+                        .position(
+                            x: max(2, min(innerSize.width - 2, cursorNormalized.x * innerSize.width)),
+                            y: max(2, min(innerSize.height - 2, cursorNormalized.y * innerSize.height))
+                        )
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(width: innerSize.width, height: innerSize.height)
+            .clipShape(innerShape)
+            .overlay {
+                innerShape
+                    .strokeBorder(.black.opacity(0.35), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
         }
         .frame(width: size.width, height: size.height)
-        .clipShape(shape)
-        .overlay {
-            shape
-                .strokeBorder(.white.opacity(0.55), lineWidth: 0.9)
-                .allowsHitTesting(false)
-        }
-        .shadow(color: .black.opacity(0.32), radius: 5, x: -2, y: 1)
-        .contentShape(shape)
+        .scaleEffect(isDragging ? 1.04 : 1.0)
+        .animation(.spring(response: 0.22, dampingFraction: 0.78), value: isDragging)
+        .contentShape(outerShape)
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in
-                    let nx = max(0, min(1, value.location.x / max(1, size.width)))
-                    let ny = max(0, min(1, value.location.y / max(1, size.height)))
+                    isDragging = true
+                    let nx = max(0, min(1, (value.location.x - bezel) / max(1, innerSize.width)))
+                    let ny = max(0, min(1, (value.location.y - bezel) / max(1, innerSize.height)))
                     onPanToNormalized(CGPoint(x: nx, y: ny))
+                }
+                .onEnded { _ in
+                    isDragging = false
                 }
         )
         .highPriorityGesture(
@@ -537,7 +603,7 @@ struct MiniPadViewportMinimap: View {
     }
 
     @ViewBuilder
-    private var minimapBackdrop: some View {
+    private func minimapBackdrop(innerSize: CGSize) -> some View {
         if let thumbnail {
             Image(uiImage: thumbnail)
                 .resizable()
@@ -547,14 +613,25 @@ struct MiniPadViewportMinimap: View {
                 .resizable()
                 .scaledToFill()
         } else {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.14, green: 0.16, blue: 0.22),
-                    Color(red: 0.08, green: 0.09, blue: 0.13)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            ZStack(alignment: .top) {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.14, green: 0.17, blue: 0.25),
+                        Color(red: 0.08, green: 0.09, blue: 0.14)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [.white.opacity(0.08), .clear],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: max(innerSize.width, innerSize.height) * 0.7
+                )
+                Rectangle()
+                    .fill(.white.opacity(0.14))
+                    .frame(height: 2.5)
+            }
         }
     }
 }
@@ -601,7 +678,7 @@ private struct MiniPadYoseiDockCapsule: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "square.grid.3x2")
-                            .font(.system(size: gridFontSize, weight: .medium))
+                            .font(.system(size: gridFontSize, weight: .semibold))
                             .foregroundStyle(.white)
 
                         collapsedCardStack
@@ -620,7 +697,7 @@ private struct MiniPadYoseiDockCapsule: View {
                         onToggleDock()
                     } label: {
                         Image(systemName: "square.grid.3x2")
-                            .font(.system(size: gridFontSize, weight: .medium))
+                            .font(.system(size: gridFontSize, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: buttonWidth, height: innerHeight)
                             .contentShape(Capsule())
@@ -670,7 +747,7 @@ private struct MiniPadYoseiDockCapsule: View {
                         onAllApps()
                     } label: {
                         Image(systemName: "square.grid.3x3")
-                            .font(.system(size: gridFontSize, weight: .medium))
+                            .font(.system(size: gridFontSize, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: buttonWidth, height: innerHeight)
                             .contentShape(Capsule())
@@ -730,9 +807,9 @@ private struct MiniPadYoseiDockCapsule: View {
         .opacity(opacity)
         .overlay {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(.black.opacity(0.35), lineWidth: 0.5)
+                .strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
         }
-        .shadow(color: .black.opacity(0.32), radius: 2, x: 1, y: 0)
+        .shadow(color: .black.opacity(0.36), radius: 2.5, x: 1.5, y: 0.5)
     }
 }
 
@@ -869,16 +946,17 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
     private var circleSize: CGFloat { barHeight }
     private var rightGap: CGFloat { isOuter ? 5 : 6 }
     private var previewGap: CGFloat { isOuter ? 6 : 8 }
-    private var fadeWidth: CGFloat { isOuter ? 20 : 28 }
+    private var fadeWidth: CGFloat { isOuter ? 24 : 34 }
     private var capsuleSpacing: CGFloat { isOuter ? 5 : (compact ? 6 : 8) }
-    private var escWidth: CGFloat { isOuter ? 38 : (compact ? 40 : 48) }
-    private var switcherWidth: CGFloat { isOuter ? 34 : (compact ? 38 : 42) }
-    private var modifierWidth: CGFloat { isOuter ? 25 : (compact ? 32 : 36) }
-    private var arrowWidth: CGFloat { isOuter ? 24 : (compact ? 28 : 34) }
+    private var escWidth: CGFloat { isOuter ? 40 : (compact ? 46 : 50) }
+    private var switcherWidth: CGFloat { isOuter ? 35 : (compact ? 42 : 44) }
+    private var modifierWidth: CGFloat { isOuter ? 26 : (compact ? 34 : 38) }
+    private var arrowWidth: CGFloat { isOuter ? 25 : (compact ? 32 : 36) }
     private var quickWideWidth: CGFloat { isOuter ? 30 : (compact ? 34 : 40) }
     private var quickNarrowWidth: CGFloat { isOuter ? 22 : (compact ? 26 : 32) }
     private var keyFontSize: CGFloat { isOuter ? 12.5 : (compact ? 14 : 15) }
-    private var iconFontSize: CGFloat { isOuter ? 14 : 17 }
+    private var symbolFontSize: CGFloat { isOuter ? 13.5 : (compact ? 16.5 : 17.5) }
+    private var rightIconFontSize: CGFloat { isOuter ? 15 : 18.5 }
 
     var body: some View {
         let minimapWidth = MiniPadMinimapMath.previewWidth(
@@ -892,10 +970,11 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
         GeometryReader { proxy in
             let totalWidth = max(pinnedRightWidth + 40, proxy.size.width)
             let opaqueEnd = max(0, min(1, (totalWidth - pinnedRightWidth - fadeWidth) / totalWidth))
-            let transparentStart = max(opaqueEnd, min(1, (totalWidth - pinnedRightWidth + 4) / totalWidth))
+            let transparentStart = max(opaqueEnd, min(1, (totalWidth - pinnedRightWidth + 2) / totalWidth))
+            let span = max(0, transparentStart - opaqueEnd)
 
             ZStack(alignment: .trailing) {
-                // Lower Z-layer: horizontally scrollable left capsules masked before pinned cluster
+                // Lower Z-layer: horizontally scrollable left capsules masked with an eased fade curve
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: capsuleSpacing) {
                         // 1. Esc capsule
@@ -904,7 +983,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                             onKey("escape", [])
                         } label: {
                             Text("esc")
-                                .font(.system(size: keyFontSize, weight: .medium))
+                                .font(.system(size: isOuter ? 13 : (compact ? 15.5 : 16.5), weight: .semibold, design: .rounded))
                                 .foregroundStyle(.white)
                                 .frame(width: escWidth, height: innerHeight)
                                 .contentShape(Capsule())
@@ -922,12 +1001,12 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                             dockApps: dockApps,
                             barHeight: barHeight,
                             innerHeight: innerHeight,
-                            gridFontSize: isOuter ? 13 : 15,
-                            stackFrontSize: isOuter ? 18 : 24,
-                            stackMidSize: isOuter ? 16 : 22,
-                            stackBackSize: isOuter ? 14 : 20,
-                            stackOffsets: isOuter ? (4, 7) : (5, 9),
-                            expandedIconSize: isOuter ? 24 : 28,
+                            gridFontSize: isOuter ? 13.5 : 16.5,
+                            stackFrontSize: isOuter ? 20 : 27,
+                            stackMidSize: isOuter ? 18 : 25,
+                            stackBackSize: isOuter ? 16 : 23,
+                            stackOffsets: isOuter ? (4.5, 8) : (6, 11),
+                            expandedIconSize: isOuter ? 24 : 29,
                             expandedIconSpacing: isOuter ? 6 : 8,
                             buttonWidth: isOuter ? 28 : 34,
                             dividerHeight: isOuter ? 18 : 22,
@@ -942,7 +1021,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                             onAllApps()
                         } label: {
                             Image(systemName: "macwindow")
-                                .font(.system(size: iconFontSize, weight: .medium))
+                                .font(.system(size: symbolFontSize, weight: .medium))
                                 .foregroundStyle(.white)
                                 .frame(width: switcherWidth, height: innerHeight)
                                 .contentShape(Capsule())
@@ -956,11 +1035,11 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
 
                         // 4. Modifiers capsule (Tab, Ctrl, Opt, Shift, Cmd)
                         HStack(spacing: 0) {
-                            toolbarKey("⇥", id: "Tab", label: "Tab", width: modifierWidth) { onKey("tab", []) }
-                            stickyKey("⌃", modifier: "ctrl", id: "Control", label: "Control 修饰键")
-                            stickyKey("⌥", modifier: "opt", id: "Option", label: "Option 修饰键")
-                            stickyKey("⇧", modifier: "shift", id: "Shift", label: "Shift 修饰键")
-                            stickyKey("⌘", modifier: "cmd", id: "Command", label: "Command 修饰键")
+                            toolbarKey("", icon: "arrow.right.to.line", id: "Tab", label: "Tab", width: modifierWidth) { onKey("tab", []) }
+                            stickyKey(icon: "control", modifier: "ctrl", id: "Control", label: "Control 修饰键")
+                            stickyKey(icon: "option", modifier: "opt", id: "Option", label: "Option 修饰键")
+                            stickyKey(icon: "shift", modifier: "shift", id: "Shift", label: "Shift 修饰键")
+                            stickyKey(icon: "command", modifier: "cmd", id: "Command", label: "Command 修饰键")
                         }
                         .padding(2)
                         .frame(height: barHeight)
@@ -968,10 +1047,10 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
 
                         // 5. Four-way arrows capsule
                         HStack(spacing: 0) {
-                            toolbarKey("←", id: "ArrowLeft", label: "左", width: arrowWidth) { onKey("left", []) }
-                            toolbarKey("↑", id: "ArrowUp", label: "上", width: arrowWidth) { onKey("up", []) }
-                            toolbarKey("↓", id: "ArrowDown", label: "下", width: arrowWidth) { onKey("down", []) }
-                            toolbarKey("→", id: "ArrowRight", label: "右", width: arrowWidth) { onKey("right", []) }
+                            toolbarKey("", icon: "arrow.left", id: "ArrowLeft", label: "左", width: arrowWidth) { onKey("left", []) }
+                            toolbarKey("", icon: "arrow.up", id: "ArrowUp", label: "上", width: arrowWidth) { onKey("up", []) }
+                            toolbarKey("", icon: "arrow.down", id: "ArrowDown", label: "下", width: arrowWidth) { onKey("down", []) }
+                            toolbarKey("", icon: "arrow.right", id: "ArrowRight", label: "右", width: arrowWidth) { onKey("right", []) }
                         }
                         .padding(2)
                         .frame(height: barHeight)
@@ -987,13 +1066,13 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                             toolbarKey("/", id: "Slash", label: "斜杠", width: quickNarrowWidth) { onKey("/", []) }
                             toolbarKey("@", id: "At", label: "艾特", width: quickNarrowWidth) { onKey("2", ["shift"]) }
                             toolbarKey("⇧↵", id: "ShiftReturn", label: "换行", width: quickWideWidth) { onKey("return", ["shift"]) }
-                            toolbarKey("↵", id: "Return", label: "回车", width: quickWideWidth) { onKey("return", []) }
+                            toolbarKey("", icon: "return.left", id: "Return", label: "回车", width: quickWideWidth) { onKey("return", []) }
                         }
                         .padding(2)
                         .frame(height: barHeight)
                         .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
                     }
-                    .padding(.trailing, pinnedRightWidth + fadeWidth + 8)
+                    .padding(.trailing, pinnedRightWidth + fadeWidth + 10)
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .frame(width: totalWidth, height: barHeight, alignment: .leading)
@@ -1002,6 +1081,9 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                         stops: [
                             .init(color: .black, location: 0),
                             .init(color: .black, location: opaqueEnd),
+                            .init(color: .black.opacity(0.78), location: opaqueEnd + span * 0.35),
+                            .init(color: .black.opacity(0.34), location: opaqueEnd + span * 0.68),
+                            .init(color: .black.opacity(0.08), location: opaqueEnd + span * 0.90),
                             .init(color: .clear, location: transparentStart),
                             .init(color: .clear, location: 1)
                         ],
@@ -1011,6 +1093,16 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                 }
                 .zIndex(0)
 
+                // Soft Z-layer depth feather behind pinned right controls
+                LinearGradient(
+                    colors: [.clear, Color(red: 0.08, green: 0.09, blue: 0.12).opacity(0.36)],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: pinnedRightWidth + 16, height: barHeight)
+                .allowsHitTesting(false)
+                .zIndex(0.5)
+
                 // Upper Z-layer: permanently pinned right circular controls + live viewport minimap
                 HStack(spacing: 0) {
                     Button {
@@ -1018,7 +1110,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                         onToggleTrackpad(!trackpad)
                     } label: {
                         Image(systemName: trackpad ? "keyboard" : "rectangle.split.2x1")
-                            .font(.system(size: iconFontSize, weight: .medium))
+                            .font(.system(size: rightIconFontSize, weight: .medium))
                             .foregroundStyle(trackpad ? Color(red: 0.839, green: 0.922, blue: 1.0) : .white)
                             .frame(width: circleSize, height: circleSize)
                             .background {
@@ -1045,7 +1137,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                         onCollapse()
                     } label: {
                         Image(systemName: "keyboard.chevron.compact.down")
-                            .font(.system(size: iconFontSize, weight: .medium))
+                            .font(.system(size: rightIconFontSize, weight: .medium))
                             .foregroundStyle(.white)
                             .frame(width: circleSize, height: circleSize)
                             .contentShape(Circle())
@@ -1085,7 +1177,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
             Group {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: isOuter ? 13 : 15, weight: .medium))
+                        .font(.system(size: symbolFontSize, weight: .medium))
                 } else {
                     Text(verbatim: title)
                         .font(.system(size: keyFontSize, weight: .medium))
@@ -1100,15 +1192,15 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
         .accessibilityIdentifier("miniPadShortcut-\(id)")
     }
 
-    private func stickyKey(_ title: String, modifier: String, id: String, label: String) -> some View {
+    private func stickyKey(icon: String, modifier: String, id: String, label: String) -> some View {
         let state = stickyModifiers.state(for: modifier)
         let active = state != .off
         return Button {
             MiniPadKeyboardFeedback.shared.play(.modifier)
             onStickyTap(modifier)
         } label: {
-            Text(verbatim: title)
-                .font(.system(size: keyFontSize, weight: .medium))
+            Image(systemName: icon)
+                .font(.system(size: symbolFontSize, weight: .medium))
                 .foregroundStyle(active ? Color(red: 0.839, green: 0.922, blue: 1.0) : .white)
                 .frame(width: modifierWidth, height: innerHeight)
                 .background {
