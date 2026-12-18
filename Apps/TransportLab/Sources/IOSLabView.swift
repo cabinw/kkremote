@@ -171,7 +171,7 @@ struct IOSLabView: View {
         .onChange(of: workspaceSourceSize, initial: true) { _, size in
             snapshotController.sourceAspect = size.height > 0 ? size.width / size.height : nil
         }
-        .onChange(of: isRecovering && hasVideo && model.canControl) { _, ready in
+        .onChange(of: isRecovering && hasVideo && (model.canControl || !model.windowControlSupported)) { _, ready in
             guard ready else { return }
             let elapsed = recoveryStartedAt.map { Date().timeIntervalSince($0) } ?? recoveryElapsed
             recoveryTimerTask?.cancel(); recoveryTimerTask = nil
@@ -263,7 +263,12 @@ struct IOSLabView: View {
         .onChange(of: preferences.profile) { _, _ in preferences.save() }
         .onChange(of: model.running) { _, running in
             UIApplication.shared.isIdleTimerDisabled = running
-            if !running { didFinishDesktopEntrance = false }
+            if !running {
+                didFinishDesktopEntrance = false
+                if isRecovering, resumeTask == nil {
+                    cancelRecoveryState()
+                }
+            }
         }
         .onAppear {
             viewport.enableRemoteInput(model.canControl)
@@ -904,6 +909,11 @@ struct IOSLabView: View {
         recoveryTimerTask = Task { @MainActor in
             while !Task.isCancelled && isRecovering {
                 recoveryElapsed = Date().timeIntervalSince(start)
+                if recoveryElapsed >= 20 {
+                    model.stop()
+                    cancelRecoveryState()
+                    return
+                }
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
         }

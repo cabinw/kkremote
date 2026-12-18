@@ -99,6 +99,83 @@ enum SignalTransportTests {
         print("PASS: TLS pairing, fragmented framing, message size bound")
     }
 
+    static func testAuthenticatedReconnectTakeover() throws {
+        let key = try SignalTransport.newPairingKey()
+        let (server, port) = startListener(key: key, keepListenerAlive: true)
+        let client1 = SignalTransport()
+        let badClient = SignalTransport()
+        let client2 = SignalTransport()
+        defer { server.stop(); client1.stop(); badClient.stop(); client2.stop() }
+
+        var serverReadyCount = 0
+        var replacedCount = 0
+        var disconnectedCount = 0
+        var serverMessages: [SignalMessage] = []
+        server.onReady = { serverReadyCount += 1 }
+        server.onClientReplaced = { replacedCount += 1 }
+        server.onClientDisconnected = { _ in disconnectedCount += 1 }
+        server.onMessage = { serverMessages.append($0) }
+
+        var client1Ready = false, client1Failed = false
+        client1.onReady = { client1Ready = true }
+        client1.onFailure = { _ in client1Failed = true }
+        try client1.connect(host: "127.0.0.1", key: key, port: port)
+        require(wait { client1Ready && serverReadyCount == 1 } && !client1Failed, "initial client connects")
+
+        var badReady = false, badFailed = false
+        badClient.onReady = { badReady = true }
+        badClient.onFailure = { _ in badFailed = true }
+        try badClient.connect(host: "127.0.0.1", key: SignalTransport.newPairingKey(), port: port)
+        require(wait(seconds: 17) { badFailed } && !badReady, "unauthenticated takeover attempt fails")
+        require(replacedCount == 0 && disconnectedCount == 0 && !client1Failed, "failed takeover preserves active client")
+
+        client1.send(SignalMessage(type: "candidate", session: "initial", candidate: "still-alive"))
+        require(wait { serverMessages.count == 1 } && serverMessages[0].candidate == "still-alive",
+                "active client stays functional after rejected takeover")
+
+        var client2Ready = false, client2Failed = false
+        client2.onReady = { client2Ready = true }
+        client2.onFailure = { _ in client2Failed = true }
+        try client2.connect(host: "127.0.0.1", key: key, port: port)
+        require(wait { client2Ready && replacedCount == 1 && serverReadyCount == 2 } && !client2Failed,
+                "authenticated takeover promotes replacement client")
+        require(wait { client1Failed }, "superseded client connection is closed")
+        require(disconnectedCount == 0, "replacement does not emit disconnect handler")
+
+        client2.send(SignalMessage(type: "offer", session: "takeover", sdp: "second-client"))
+        require(wait { serverMessages.count == 2 } && serverMessages[1].sdp == "second-client",
+                "replacement client delivers messages")
+        print("PASS: authenticated takeover and wrong-key protection with keepListenerAlive")
+    }
+
+    static func testRejectsSecondClientWhenKeepListenerAliveFalse() throws {
+        let key = try SignalTransport.newPairingKey()
+        let (server, port) = startListener(key: key, keepListenerAlive: false)
+        let client1 = SignalTransport()
+        let client2 = SignalTransport()
+        defer { server.stop(); client1.stop(); client2.stop() }
+
+        var serverMessages: [SignalMessage] = []
+        server.onMessage = { serverMessages.append($0) }
+
+        var client1Ready = false, client1Failed = false
+        client1.onReady = { client1Ready = true }
+        client1.onFailure = { _ in client1Failed = true }
+        try client1.connect(host: "127.0.0.1", key: key, port: port)
+        require(wait { client1Ready } && !client1Failed, "first client connects")
+
+        var client2Ready = false, client2Failed = false
+        client2.onReady = { client2Ready = true }
+        client2.onFailure = { _ in client2Failed = true }
+        try client2.connect(host: "127.0.0.1", key: key, port: port)
+        require(wait(seconds: 17) { client2Failed } && !client2Ready, "second client rejected when keepListenerAlive is false")
+
+        client1.send(SignalMessage(type: "candidate", session: "single", candidate: "primary-ok"))
+        require(wait { serverMessages.count == 1 } && serverMessages[0].candidate == "primary-ok" && !client1Failed,
+                "first client unaffected by rejected second client")
+        print("PASS: keepListenerAlive=false rejects second client")
+    }
+
     static func testMiniPadPreview() throws {
         let wide = MiniPadPreview.gridSize(for: CGSize(width: 1920, height: 1080))
         let tall = MiniPadPreview.gridSize(for: CGSize(width: 576, height: 1024))
@@ -714,6 +791,8 @@ enum SignalTransportTests {
         try runPair(wrongKey: false)
         try runPair(wrongKey: false, shortCode: true)
         try runPair(wrongKey: true)
+        try testAuthenticatedReconnectTakeover()
+        try testRejectsSecondClientWhenKeepListenerAliveFalse()
         print("SIGNAL_TESTS_PASSED")
     }
 }

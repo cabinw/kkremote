@@ -169,6 +169,7 @@ final class SignalTransport {
     private var listener: NWListener?
     private var listeningPort: UInt16 = 0
     private var connection: NWConnection?
+    private var pendingConnection: NWConnection?
     private var connectionWasReady = false
     private var receiveBuffer = Data()
     private var pendingBytes = 0
@@ -182,6 +183,7 @@ final class SignalTransport {
     var onStatus: ((String) -> Void)?
     var onFailure: ((String) -> Void)?
     var onClientDisconnected: ((String) -> Void)?
+    var onClientReplaced: (() -> Void)?
 
     static func newPairingKey() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
@@ -216,6 +218,10 @@ final class SignalTransport {
         sec_protocol_options_add_pre_shared_key(tls.securityProtocolOptions, secretData as __DispatchData, identity as __DispatchData)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 10
+        tcp.keepaliveInterval = 5
+        tcp.keepaliveCount = 3
         return NWParameters(tls: tls, tcp: tcp)
     }
 
@@ -232,8 +238,14 @@ final class SignalTransport {
         }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { connection.cancel(); return }
-            // The lab handles one viewer; an additional connection cannot displace it.
-            guard self.connection == nil else { connection.cancel(); return }
+            if self.connection != nil {
+                if self.keepListenerAlive {
+                    self.attachPendingTakeover(connection)
+                } else {
+                    connection.cancel()
+                }
+                return
+            }
             self.attach(connection)
         }
         listener.start(queue: queue)
@@ -248,29 +260,70 @@ final class SignalTransport {
         queue.async { self.attach(connection) }
     }
 
-    private func attach(_ newConnection: NWConnection) {
-        connection = newConnection
-        connectionWasReady = false
-        receiveBuffer.removeAll(keepingCapacity: true)
-        pendingBytes = 0
-        newConnection.stateUpdateHandler = { [weak self, weak newConnection] state in
-            guard let self, let newConnection, self.connection === newConnection else { return }
+    private func bindConnectionStateHandler(_ target: NWConnection) {
+        target.stateUpdateHandler = { [weak self, weak target] state in
+            guard let self, let target, self.connection === target else { return }
             switch state {
             case .ready:
                 self.connectionWasReady = true
                 self.status("配对信令已连接；正在建立媒体")
                 DispatchQueue.main.async { self.onReady?() }
-                self.receive(newConnection)
+                self.receive(target)
             case .failed(let error): self.handleConnectionLoss("信令连接失败：\(error.localizedDescription)")
             case .waiting(let error): self.status("等待网络：\(error.localizedDescription)")
             default: break
             }
         }
+    }
+
+    private func attach(_ newConnection: NWConnection) {
+        connection = newConnection
+        connectionWasReady = false
+        receiveBuffer.removeAll(keepingCapacity: true)
+        pendingBytes = 0
+        bindConnectionStateHandler(newConnection)
         newConnection.start(queue: queue)
         queue.asyncAfter(deadline: .now() + 15) { [weak self, weak newConnection] in
             guard let self, let newConnection, self.connection === newConnection else { return }
             if case .ready = newConnection.state { return }
             self.handleConnectionLoss("信令握手超时：检查端点、网络与配对码")
+        }
+    }
+
+    private func attachPendingTakeover(_ candidate: NWConnection) {
+        pendingConnection?.cancel()
+        pendingConnection = candidate
+        candidate.stateUpdateHandler = { [weak self, weak candidate] state in
+            guard let self, let candidate, self.pendingConnection === candidate else { return }
+            switch state {
+            case .ready:
+                self.pendingConnection = nil
+                let previous = self.connection
+                self.connection = candidate
+                self.connectionWasReady = true
+                self.receiveBuffer.removeAll(keepingCapacity: true)
+                self.pendingBytes = 0
+                self.bindConnectionStateHandler(candidate)
+                previous?.cancel()
+                self.status("配对信令已连接；正在建立媒体")
+                DispatchQueue.main.async {
+                    self.onClientReplaced?()
+                    self.onReady?()
+                }
+                self.receive(candidate)
+            case .failed, .waiting:
+                candidate.cancel()
+                self.pendingConnection = nil
+            default:
+                break
+            }
+        }
+        candidate.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + 10) { [weak self, weak candidate] in
+            guard let self, let candidate, self.pendingConnection === candidate else { return }
+            if case .ready = candidate.state { return }
+            candidate.cancel()
+            self.pendingConnection = nil
         }
     }
 
@@ -331,6 +384,8 @@ final class SignalTransport {
 
     func detachActiveConnection() {
         queue.async { [self] in
+            self.pendingConnection?.cancel()
+            self.pendingConnection = nil
             self.connection?.cancel()
             self.connection = nil
             self.connectionWasReady = false
@@ -345,6 +400,7 @@ final class SignalTransport {
     func stop() {
         queue.async {
             self.listener?.cancel(); self.listener = nil
+            self.pendingConnection?.cancel(); self.pendingConnection = nil
             self.connection?.cancel(); self.connection = nil
             self.connectionWasReady = false
             self.receiveBuffer.removeAll(); self.pendingBytes = 0
@@ -354,6 +410,7 @@ final class SignalTransport {
     private func status(_ value: String) { DispatchQueue.main.async { self.onStatus?(value) } }
     private func failListener(_ value: String) {
         listener?.cancel(); listener = nil
+        pendingConnection?.cancel(); pendingConnection = nil
         connection?.cancel(); connection = nil
         connectionWasReady = false
         receiveBuffer.removeAll(); pendingBytes = 0

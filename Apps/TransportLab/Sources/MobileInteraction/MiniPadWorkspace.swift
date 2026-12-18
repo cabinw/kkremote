@@ -65,7 +65,7 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private struct SourceSelectionState: Equatable {
-        let running, supported, loading, switching, restoring, recovering: Bool
+        let running, supported, loading, switching, restoring, recovering, fastResuming: Bool
         let desktop, frontmost, source, error: String?
     }
 
@@ -92,6 +92,7 @@ struct MiniPadWorkspace<Video: View>: View {
             switching: model.windowBusy,
             restoring: deferToWindowRestore,
             recovering: isRecovering,
+            fastResuming: model.isFastResuming,
             desktop: desktop?.id,
             frontmost: model.preferredFrontmostWindow?.id,
             source: model.selectedRemoteWindow?.id,
@@ -1038,13 +1039,13 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private func resolveSourceRequest() {
-        guard model.running, !isRecovering else { return }
-        if entrance == .inactive {
+        guard model.running, !model.isFastResuming else { return }
+        if !isRecovering, entrance == .inactive {
             guard model.selectedRemoteWindow == nil else { return }
             beginEntrance()
         }
         guard !deferToWindowRestore, !model.windowBusy else { return }
-        if entrance == .openingSource {
+        if !isRecovering, entrance == .openingSource {
             if model.selectedRemoteWindow == nil && model.windowError != nil {
                 entrance = .inactive
                 notice = "Couldn’t open the Mac desktop. Tap to retry."
@@ -1053,7 +1054,9 @@ struct MiniPadWorkspace<Video: View>: View {
             return
         }
         if let selected = model.selectedRemoteWindow {
-            entrance = liveSourceReady ? .inactive : .openingSource
+            if !isRecovering {
+                entrance = liveSourceReady ? .inactive : .openingSource
+            }
             if selected.displayID == nil && model.wallpaperJPEG == nil {
                 model.requestWallpaper()
             }
@@ -1073,7 +1076,9 @@ struct MiniPadWorkspace<Video: View>: View {
     }
 
     private func selectInitialSource(_ target: RemoteWindow) {
-        entrance = .openingSource
+        if !isRecovering {
+            entrance = .openingSource
+        }
         let wantsPreview = target.displayID != nil
         if target.displayID == nil {
             lastPortraitWindow = target
@@ -1105,7 +1110,7 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private func handleFormTransition(from oldForm: MiniPadDisplayForm, to newForm: MiniPadDisplayForm) {
         guard oldForm != newForm, model.running, model.windowSupported,
-              !model.catalogLoading, !model.windowBusy, !isRecovering, !deferToWindowRestore,
+              !model.catalogLoading, !model.windowBusy, !model.isFastResuming, !deferToWindowRestore,
               model.selectedRemoteWindow == nil else { return }
 
         if let target = desktop ?? model.preferredFrontmostWindow {
