@@ -14,6 +14,7 @@
 		11FA5A81ABBB2E4C8D15B334 /* RTPTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D442A5AFD1A6EF4A3560C4 /* RTPTrace.swift */; };
 		18601150B83D55735A4CE474 /* ResourceTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 471571BF3DBA878589225EA8 /* ResourceTelemetry.swift */; };
 		1A172D0ECD53B92EC82E6228 /* IPhoneWindowWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30D087D23A0255F49EA2EB67 /* IPhoneWindowWorkspace.swift */; };
+		1C48CE646061DFE53B178C8A /* DesktopAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85CF612061A5EDDA8F872BA1 /* DesktopAudio.swift */; };
 		1FA2D500E19B3C107327CA6F /* WindowEdgeAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E507D884965CCFA4F7EAD8F /* WindowEdgeAppearance.swift */; };
 		2028AFC25F3AC40C830C0BC8 /* DuoWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7042818CF253284789C61EC2 /* DuoWorkspace.swift */; };
 		223EA9477A2846D558C9CF68 /* RemoteWindowsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D843251B2FFB189F7A4A156 /* RemoteWindowsView.swift */; };
@@ -45,6 +46,7 @@
 		4C96BCF4A21E2448D84CD0A8 /* MiniPadPanMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C1055B845CFFEB5D4633DB /* MiniPadPanMotion.swift */; };
 		4DCC704645F99E9DE72B8814 /* HDRVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7F65C1CD67680D7D1597B2 /* HDRVideoView.swift */; };
 		4E1FF87AAF5319CD7503BEB5 /* ViewportGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F939DB04B50EA673CF061E71 /* ViewportGeometry.swift */; };
+		56E127788C4819FB88488A1E /* DesktopAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85CF612061A5EDDA8F872BA1 /* DesktopAudio.swift */; };
 		599E7A20147063F36EC69E09 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1C2A62821BC3AED598E9CDDC /* Assets.xcassets */; };
 		5B33D26BBB5E60FDF6017F17 /* MiniPadKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E8FA8A2D0B535C022F1D85 /* MiniPadKeyboard.swift */; };
 		5CB792FA5663B6B310C393C9 /* MiniPadGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23CC87CFF9F36B74B73A8E47 /* MiniPadGeometry.swift */; };
@@ -191,6 +193,7 @@
 		7D843251B2FFB189F7A4A156 /* RemoteWindowsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteWindowsView.swift; sourceTree = "<group>"; };
 		802C515766D1E727FB18DA2B /* MiniPadLiquidGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadLiquidGlass.swift; sourceTree = "<group>"; };
 		84EB7CE198299A7EBB901D13 /* MiniPadArrowKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPadArrowKey.swift; sourceTree = "<group>"; };
+		85CF612061A5EDDA8F872BA1 /* DesktopAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopAudio.swift; sourceTree = "<group>"; };
 		885BD861B6356258EFDDAB1F /* LabVideoSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabVideoSource.swift; sourceTree = "<group>"; };
 		89F771D78894959C8594411B /* Main10Probe.hevc */ = {isa = PBXFileReference; path = Main10Probe.hevc; sourceTree = "<group>"; };
 		90196243A5CD287A875E5900 /* MobileTextComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileTextComposer.swift; sourceTree = "<group>"; };
@@ -274,6 +277,7 @@
 			children = (
 				66FCE124D94C1537B8C757FD /* ConnectionPreferences.swift */,
 				0E611FAAC103A193A4412063 /* DatagramBridge.swift */,
+				85CF612061A5EDDA8F872BA1 /* DesktopAudio.swift */,
 				685AE22A1ABE008C10BB9776 /* DesktopPattern.swift */,
 				7BF48D0FE7946D410215DE8F /* EncoderTelemetry.swift */,
 				F3DDCC2F343A5A98FC178385 /* FastResumeSession.swift */,
@@ -502,6 +506,7 @@
 			files = (
 				9FF74D0582256A2A4594E222 /* ConnectionPreferences.swift in Sources */,
 				F632A9CE96534DD5CC5DD34F /* DatagramBridge.swift in Sources */,
+				1C48CE646061DFE53B178C8A /* DesktopAudio.swift in Sources */,
 				DF5BC1E91CDACFEEA843504F /* DesktopPattern.swift in Sources */,
 				B2B0A68CF3A0BE6229F39E65 /* DuoMacKeyboard.swift in Sources */,
 				F6CED8556691326B81097178 /* DuoWorkspace.swift in Sources */,
@@ -575,6 +580,7 @@
 			files = (
 				0B337A48E8777725F7447CF8 /* ConnectionPreferences.swift in Sources */,
 				7B7FA50F7D6A5379E4EFF624 /* DatagramBridge.swift in Sources */,
+				56E127788C4819FB88488A1E /* DesktopAudio.swift in Sources */,
 				B449AD90ED4C74B58DAFB353 /* DesktopPattern.swift in Sources */,
 				CC644D08BE55096B36B0D6A3 /* DuoMacKeyboard.swift in Sources */,
 				2028AFC25F3AC40C830C0BC8 /* DuoWorkspace.swift in Sources */,

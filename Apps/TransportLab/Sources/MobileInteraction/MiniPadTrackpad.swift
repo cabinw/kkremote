@@ -39,7 +39,7 @@ struct MiniPadGestureMachine {
     }
 
     enum Action: Equatable {
-        case move(CGPoint), pan(CGPoint), click, scroll(CGPoint), scrollEnd, zoom(CGFloat)
+        case move(CGPoint), pan(CGPoint), click, secondaryClick, scroll(CGPoint), scrollEnd, zoom(CGFloat)
         case drag(MiniPadDragPhase, CGPoint)
     }
 
@@ -49,10 +49,16 @@ struct MiniPadGestureMachine {
         let time: TimeInterval
     }
 
-    private enum Mode { case pending, choosingDriver, pointer, panning, dragging, scrolling, zooming, suppressed }
+    private enum Mode { case pending, choosingDriver, primaryTwoFinger, pointer, panning, dragging, scrolling, zooming, suppressed }
     private var mode = Mode.pending
     var isPanning: Bool { mode == .panning }
     private var allowsTap = true
+    private var allowsDrag = true
+    private var tapDragArmed = false
+    private var lastPrimaryTapAt: TimeInterval?
+    private var lastPrimaryTapPosition: CGPoint?
+    private var chordDownAt: TimeInterval = 0
+    private var chordAllowsSecondaryClick = false
     private var active: Set<Int> = []
     private var anchor: Contact?
     private var driver: Contact?
@@ -63,8 +69,13 @@ struct MiniPadGestureMachine {
     private var downAt: TimeInterval = 0
     private var simultaneousChord = false
     private let slop: CGFloat = 5
+    private let twoFingerSlop: CGFloat = 10
     private let handoffSlop: CGFloat = 12
-    private let hold: TimeInterval = 0.30
+    private let tapTimeout: TimeInterval = 0.28
+    private let secondaryTapTimeout: TimeInterval = 0.35
+    private let dragHold: TimeInterval = 0.65
+    private let tapDragWindow: TimeInterval = 0.28
+    private let tapDragRadius: CGFloat = 36
     private let simultaneousInterval: TimeInterval = 0.05
 
     mutating func begin(_ contacts: [Contact], at time: TimeInterval, stoppingMomentum: Bool = false) -> [Action] {
@@ -75,6 +86,15 @@ struct MiniPadGestureMachine {
 
         if anchor == nil {
             allowsTap = !stoppingMomentum
+            allowsDrag = !stoppingMomentum
+            if contacts[0].zone == .primary, !stoppingMomentum,
+               let prevAt = lastPrimaryTapAt, let prevPos = lastPrimaryTapPosition,
+               time - prevAt <= tapDragWindow,
+               hypot(contacts[0].position.x - prevPos.x, contacts[0].position.y - prevPos.y) <= tapDragRadius {
+                tapDragArmed = true
+            } else {
+                tapDragArmed = false
+            }
             anchor = contacts[0]
             anchorLast = contacts[0].position
             anchorOrigin = contacts[0].position
@@ -83,11 +103,30 @@ struct MiniPadGestureMachine {
             simultaneousChord = false
             guard contacts.count > 1 else { return [] }
         }
-        guard let resting = anchor, let next = contacts.last, driver == nil,
-              resting.zone != next.zone else { return suppress() }
+        guard let resting = anchor, let next = contacts.last, driver == nil else { return suppress() }
+
+        if resting.zone == next.zone {
+            guard resting.zone == .primary, (mode == .pending || mode == .pointer) else {
+                return suppress()
+            }
+            let releases = finish(cancelled: true)
+            anchor = Contact(id: resting.id, zone: resting.zone, position: anchorLast)
+            driver = next
+            driverLast = next.position
+            anchorOrigin = anchorLast
+            last = next.position
+            allowsTap = false
+            allowsDrag = false
+            tapDragArmed = false
+            chordDownAt = time
+            chordAllowsSecondaryClick = true
+            mode = .primaryTwoFinger
+            return releases
+        }
 
         // A second contact can take over from single-finger pointing or dragging.
-        // Release the remote mouse before accepting any zoom or scroll input.
+        // Release the remote mouse before accepting any zoom, scroll, or right-click input.
+        let canSecondary = (mode == .pending || mode == .pointer)
         let releases = finish(cancelled: true)
         simultaneousChord = time - downAt <= simultaneousInterval
         anchor = Contact(id: resting.id, zone: resting.zone, position: anchorLast)
@@ -96,6 +135,10 @@ struct MiniPadGestureMachine {
         anchorOrigin = anchorLast
         last = next.position
         allowsTap = false
+        allowsDrag = false
+        tapDragArmed = false
+        chordDownAt = time
+        chordAllowsSecondaryClick = canSecondary
         mode = .choosingDriver
         return releases
     }
@@ -106,6 +149,21 @@ struct MiniPadGestureMachine {
 
     mutating func move(_ movements: [Movement], canPan: Bool = false) -> [Action] {
         guard mode != .suppressed, let first = anchor else { return [] }
+
+        if mode == .primaryTwoFinger, let second = driver {
+            if let aUpdate = movements.first(where: { $0.id == first.id }) {
+                anchorLast = aUpdate.position
+            }
+            if let bUpdate = movements.first(where: { $0.id == second.id }) {
+                driverLast = bUpdate.position
+            }
+            if hypot(anchorLast.x - first.position.x, anchorLast.y - first.position.y) > twoFingerSlop
+                || hypot(driverLast.x - second.position.x, driverLast.y - second.position.y) > twoFingerSlop {
+                mode = .suppressed
+                chordAllowsSecondaryClick = false
+            }
+            return []
+        }
 
         if mode == .choosingDriver, let second = driver {
             // UIKit delivers moved touches as a Set. Update both contacts first and
@@ -222,8 +280,9 @@ struct MiniPadGestureMachine {
             guard hypot(delta.x, delta.y) > slop else { return [] }
             if first.zone == .auxiliary {
                 mode = .panning
-            } else if update.time - downAt >= hold {
+            } else if allowsDrag && (tapDragArmed || update.time - downAt >= dragHold) {
                 mode = .dragging
+                tapDragArmed = false
                 return [.drag(.began, .zero), .drag(.changed, delta)]
             } else {
                 mode = .pointer
@@ -233,20 +292,41 @@ struct MiniPadGestureMachine {
         case .pointer: return [.move(delta)]
         case .panning: return [.pan(delta)]
         case .dragging: return [.drag(.changed, delta)]
-        case .pending, .choosingDriver, .scrolling, .zooming, .suppressed: return []
+        case .pending, .choosingDriver, .primaryTwoFinger, .scrolling, .zooming, .suppressed: return []
         }
     }
 
     mutating func end(_ ids: Set<Int>, at time: TimeInterval, cancelled: Bool = false) -> [Action] {
         guard !active.isDisjoint(with: ids) else { return [] }
         let isTap = allowsTap && !cancelled && mode == .pending && driver == nil && anchor?.zone == .primary
-            && time - downAt < hold
-        let result: [Action] = isTap ? [.click] : finish(cancelled: cancelled)
+            && time - downAt < tapTimeout
+        let liftedPrimary = (anchor?.zone == .primary && ids.contains(anchor!.id))
+            || (driver?.zone == .primary && ids.contains(driver!.id))
+        let isSecondaryClick: Bool
+        if !cancelled && chordAllowsSecondaryClick && time - chordDownAt < secondaryTapTimeout {
+            isSecondaryClick = mode == .primaryTwoFinger || (mode == .choosingDriver && liftedPrimary)
+        } else {
+            isSecondaryClick = false
+        }
+        let wasPrimaryTwoFinger = mode == .primaryTwoFinger
+        let result: [Action]
+        if isTap {
+            result = [.click]
+        } else if isSecondaryClick {
+            result = [.secondaryClick]
+        } else {
+            result = finish(cancelled: cancelled)
+        }
         active.subtract(ids)
         if active.isEmpty {
+            let savedTapAt = isTap ? time : nil
+            let savedTapPos = isTap ? anchorOrigin : nil
             self = Self()
-        } else if cancelled || mode == .suppressed {
+            lastPrimaryTapAt = savedTapAt
+            lastPrimaryTapPosition = savedTapPos
+        } else if cancelled || mode == .suppressed || wasPrimaryTwoFinger {
             mode = .suppressed
+            chordAllowsSecondaryClick = false
         } else {
             let survivor: Contact
             let survivingPosition: CGPoint
@@ -258,6 +338,7 @@ struct MiniPadGestureMachine {
                 survivingPosition = driverLast
             } else {
                 mode = .suppressed
+                chordAllowsSecondaryClick = false
                 return result
             }
             anchor = Contact(id: survivor.id, zone: survivor.zone, position: survivingPosition)
@@ -268,7 +349,10 @@ struct MiniPadGestureMachine {
             driverLast = .zero
             mode = .pending
             allowsTap = false
+            allowsDrag = false
+            tapDragArmed = false
             simultaneousChord = false
+            chordAllowsSecondaryClick = false
             downAt = time
         }
         return result
@@ -303,6 +387,7 @@ import UIKit
 struct MiniPadTrackpad: UIViewRepresentable {
     let onMove: (CGPoint) -> Void
     let onClick: () -> Void
+    var onSecondaryClick: () -> Void = {}
     let onScroll: (CGPoint) -> Void
     let onZoom: (CGFloat) -> Void
     let onDrag: (MiniPadDragPhase, CGPoint) -> Void
@@ -363,7 +448,7 @@ struct MiniPadTrackpad: UIViewRepresentable {
                 layer.addSublayer(panel)
             }
             configureHint(auxiliaryHint, title: "视图", subtitle: "两指缩放 · 拖动平移")
-            configureHint(primaryHint, title: "指针", subtitle: "移动 · 轻点 · 两指滚动 · 按住拖拽")
+            configureHint(primaryHint, title: "指针", subtitle: "移动 · 轻点 · 双指/左按右点右键 · 滚动 · 长按拖拽")
             outsideTouch.delegate = self
             NotificationCenter.default.addObserver(self, selector: #selector(cancelTouches),
                 name: UIApplication.willResignActiveNotification, object: nil)
@@ -541,7 +626,7 @@ struct MiniPadTrackpad: UIViewRepresentable {
                 switch event {
                 case .pan: nextKind = .pan
                 case .zoom: nextKind = .zoom
-                case .move, .click, .scroll, .scrollEnd, .drag: nextKind = .other
+                case .move, .click, .secondaryClick, .scroll, .scrollEnd, .drag: nextKind = .other
                 }
                 if nextKind != activeSmootherKind {
                     if activeSmootherKind == .pan || nextKind == .pan { panSmoother.reset() }
@@ -554,11 +639,18 @@ struct MiniPadTrackpad: UIViewRepresentable {
                     let smoothed = panSmoother.filter(delta: delta, at: time)
                     if smoothed != .zero { _ = actions.onPan(motion.drag(by: smoothed, at: time)) }
                 case .click: actions.onClick()
+                case .secondaryClick:
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.75)
+                    actions.onSecondaryClick()
                 case let .scroll(delta): actions.onScroll(delta)
                 case .scrollEnd: actions.onScrollEnd()
                 case let .zoom(factor):
                     if let smoothed = zoomSmoother.filter(factor: factor, at: time) { actions.onZoom(smoothed) }
-                case let .drag(phase, delta): actions.onDrag(phase, delta)
+                case let .drag(phase, delta):
+                    if phase == .began {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.85)
+                    }
+                    actions.onDrag(phase, delta)
                 }
             }
         }

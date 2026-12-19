@@ -192,10 +192,13 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
     var onSample: ((LabSample) -> Void)?
     var onFailure: ((String) -> Void)?
     var onSourceFailure: ((String) -> Void)?
+    private let desktopAudioLock = NSLock()
+    private var desktopAudioChannel: RTCDataChannel?
     var onVoiceAudioData: ((Data) -> Void)?
     var onVoiceChannelReady: ((Bool) -> Void)?
+    var onDesktopAudioData: ((Data) -> Void)?
 
-    init(isHost: Bool, preset: LabPreset, route: MediaRoute = .directICE, endpointHost: String = "", mediaPort: UInt16 = 45991, receiveDepth: Int = 16, bridgeTransport: BridgeTransportKind = .network, captureWindowID: UInt32? = nil, captureDisplayID: UInt32? = nil, expectedWindowProcessID: Int32? = nil, nativeWindowPixels: Bool = false, windowViewport: WindowViewport? = nil, requiresNativeClientPixels: Bool = false, hdr: Bool = false, sdrReceiver: Bool = false, traceDirectory: URL? = nil) throws {
+    init(isHost: Bool, preset: LabPreset, route: MediaRoute = .directICE, endpointHost: String = "", mediaPort: UInt16 = 45991, receiveDepth: Int = 16, bridgeTransport: BridgeTransportKind = .network, captureWindowID: UInt32? = nil, captureDisplayID: UInt32? = nil, expectedWindowProcessID: Int32? = nil, nativeWindowPixels: Bool = false, windowViewport: WindowViewport? = nil, requiresNativeClientPixels: Bool = false, capturesDesktopAudio: Bool = false, hdr: Bool = false, sdrReceiver: Bool = false, traceDirectory: URL? = nil) throws {
         self.traceDirectory = traceDirectory
         encoderTelemetry = EncoderTelemetry(trace: traceDirectory != nil ? FrameTrace(role: isHost ? "sender" : "receiver",
             probes: ["sdkDropDiagnostics": WebRTCRuntime.sdkDropDiagnostics, "frameDropperDisabled": WebRTCRuntime.disableFrameDropperForSelfTest],
@@ -262,7 +265,9 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
                 let trace = self?.encoderTelemetry.trace
                 #if os(macOS)
                 if let captureWindowID {
-                    return WindowCaptureSource(source: videoSource, preset: preset, windowID: captureWindowID, displayID: captureDisplayID, expectedProcessID: expectedWindowProcessID, hdr: hdr, nativeWindowPixels: nativeWindowPixels, viewport: windowViewport, requiresNativeClientPixels: requiresNativeClientPixels, trace: trace) { [weak self] message in
+                    return WindowCaptureSource(source: videoSource, preset: preset, windowID: captureWindowID, displayID: captureDisplayID, expectedProcessID: expectedWindowProcessID, hdr: hdr, nativeWindowPixels: nativeWindowPixels, viewport: windowViewport, requiresNativeClientPixels: requiresNativeClientPixels, capturesAudio: capturesDesktopAudio, onAudioPacket: { [weak self] data in
+                        _ = self?.sendDesktopAudio(data)
+                    }, trace: trace) { [weak self] message in
                         guard let self, !self.stopped else { return }
                         if let onSourceFailure = self.onSourceFailure { onSourceFailure(message) }
                         else { self.onFailure?(message) }
@@ -281,6 +286,14 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
             voiceSettings.maxPacketLifeTime = 80
             voiceChannel = pc.dataChannel(forLabel: "voice-audio", configuration: voiceSettings)
             voiceChannel?.delegate = self
+            let desktopAudioSettings = RTCDataChannelConfiguration()
+            desktopAudioSettings.isOrdered = true
+            desktopAudioSettings.maxPacketLifeTime = 60
+            let createdDesktopAudio = pc.dataChannel(forLabel: "desktop-audio", configuration: desktopAudioSettings)
+            createdDesktopAudio?.delegate = self
+            desktopAudioLock.lock()
+            desktopAudioChannel = createdDesktopAudio
+            desktopAudioLock.unlock()
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             self?.poll(); self?.ping()
@@ -455,7 +468,12 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
         if let remoteTrack { remoteTrack.remove(frameCounter); PresentationDiagnostics.remove(remoteTrack) }; remoteTrack = nil
         channel?.delegate = nil; channel?.close(); channel = nil
         voiceChannel?.delegate = nil; voiceChannel?.close(); voiceChannel = nil
-        onVoiceAudioData = nil; onVoiceChannelReady = nil
+        desktopAudioLock.lock()
+        let oldDesktopAudio = desktopAudioChannel
+        desktopAudioChannel = nil
+        desktopAudioLock.unlock()
+        oldDesktopAudio?.delegate = nil; oldDesktopAudio?.close()
+        onVoiceAudioData = nil; onVoiceChannelReady = nil; onDesktopAudioData = nil
         peer.delegate = nil; peer.close(); outstandingPings.removeAll()
         sdkDropDiagnostics?.stop(); sdkDropDiagnostics = nil
         let trace = encoderTelemetry.trace, directory = traceDirectory
@@ -477,6 +495,14 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
         guard !stopped, let voiceChannel, voiceChannel.readyState == .open,
               voiceChannel.bufferedAmount < 64 * 1024 else { return false }
         return voiceChannel.sendData(RTCDataBuffer(data: data, isBinary: true))
+    }
+
+    func sendDesktopAudio(_ data: Data) -> Bool {
+        desktopAudioLock.lock()
+        defer { desktopAudioLock.unlock() }
+        guard !stopped, let channel = desktopAudioChannel, channel.readyState == .open,
+              channel.bufferedAmount < 96 * 1024 else { return false }
+        return channel.sendData(RTCDataBuffer(data: data, isBinary: true))
     }
 
     private func ping() {
@@ -637,6 +663,14 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
                 self.voiceChannel = dataChannel
                 dataChannel.delegate = self
                 self.onVoiceChannelReady?(dataChannel.readyState == .open)
+            } else if dataChannel.label == "desktop-audio" {
+                self.desktopAudioLock.lock()
+                let previous = self.desktopAudioChannel
+                self.desktopAudioChannel = dataChannel
+                self.desktopAudioLock.unlock()
+                previous?.delegate = nil
+                previous?.close()
+                dataChannel.delegate = self
             } else {
                 self.channel = dataChannel
                 dataChannel.delegate = self
@@ -662,6 +696,12 @@ final class PeerEngine: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDeleg
         if dataChannel === voiceChannel || dataChannel.label == "voice-audio" {
             if !stopped, buffer.isBinary {
                 onVoiceAudioData?(buffer.data)
+            }
+            return
+        }
+        if dataChannel.label == "desktop-audio" {
+            if !stopped, buffer.isBinary {
+                onDesktopAudioData?(buffer.data)
             }
             return
         }

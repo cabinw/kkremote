@@ -573,12 +573,13 @@ struct MiniPadWorkspace<Video: View>: View {
             topTrailingRadius: metrics.panelCornerRadius,
             style: .continuous
         )
+        let isOuter = metrics.form == .outerPortrait || metrics.form == .outerLandscape
         return sheetShape
             .fill(
                 LinearGradient(
                     colors: [
-                        Color(red: 0.169, green: 0.180, blue: 0.212).opacity(0.68),
-                        Color(red: 0.090, green: 0.098, blue: 0.122).opacity(0.78)
+                        Color(red: 0.169, green: 0.180, blue: 0.212).opacity(isOuter ? 0.50 : 0.68),
+                        Color(red: 0.090, green: 0.098, blue: 0.122).opacity(isOuter ? 0.62 : 0.78)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -766,7 +767,7 @@ struct MiniPadWorkspace<Video: View>: View {
             }
             .padding(2)
             .frame(width: 50)
-            .miniPadClearGlass(Capsule(), interactive: true)
+            .miniPadOuterRailGlass(Capsule(), interactive: true)
 
             // Group 2: Dock / All Apps
             Button {
@@ -779,7 +780,7 @@ struct MiniPadWorkspace<Video: View>: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .miniPadClearGlass(Capsule(), interactive: true)
+            .miniPadOuterRailGlass(Capsule(), interactive: true)
             .accessibilityLabel("全部应用")
             .accessibilityIdentifier("miniPadAllApps")
 
@@ -817,7 +818,7 @@ struct MiniPadWorkspace<Video: View>: View {
             }
             .padding(2)
             .frame(width: 50)
-            .miniPadClearGlass(Capsule(), interactive: true)
+            .miniPadOuterRailGlass(Capsule(), interactive: true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPadOuterRail")
@@ -873,6 +874,7 @@ struct MiniPadWorkspace<Video: View>: View {
                 MiniPadTrackpad(
                     onMove: move,
                     onClick: click,
+                    onSecondaryClick: secondaryClick,
                     onScroll: scroll,
                     onZoom: zoom,
                     onDrag: drag,
@@ -1010,6 +1012,7 @@ struct MiniPadWorkspace<Video: View>: View {
                 isLandscapeDesktop: metrics.form == .innerLandscape && !isWindowSource,
                 desktopDisplaySizeText: sizeText,
                 fastResumeEnabled: $fastResumeEnabled,
+                desktopAudioEnabled: $model.desktopAudioEnabled,
                 fastResumeTTLMinutes: max(1, model.fastResumeTTLSeconds / 60),
                 onSwitchSource: {
                     showingSessionPanel = false
@@ -1330,6 +1333,12 @@ struct MiniPadWorkspace<Video: View>: View {
         guard model.canControl, viewport.geometry.isValid else { return }
         cursor = pointer
         model.sendInput(kind: "click", x: pointer.x, y: pointer.y)
+    }
+
+    private func secondaryClick() {
+        guard model.canControl, viewport.geometry.isValid else { return }
+        cursor = pointer
+        model.sendInput(kind: "secondary", x: pointer.x, y: pointer.y)
     }
 
     private func scroll(_ delta: CGPoint) {

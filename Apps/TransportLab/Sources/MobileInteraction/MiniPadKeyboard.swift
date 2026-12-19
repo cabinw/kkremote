@@ -234,7 +234,7 @@ struct MiniPadShortcutRow: View {
     private static let groups: [[Shortcut]] = [
         [Shortcut("Slash", "/", 44, "/"), Shortcut("At", "@", 44, "2", ["shift"]), Shortcut("Backtick", "`", 44, "`")],
         [Shortcut("Tab", "Tab", 56, "tab"), Shortcut("Copy", "⌘C", 60, "c", ["cmd"]), Shortcut("Paste", "⌘V", 60, "v", ["cmd"])],
-        [Shortcut("Escape", "Esc", 44, "escape"), Shortcut("Interrupt", "⌃C", 44, "c", ["ctrl"])]
+        [Shortcut("Escape", "Esc", 44, "escape")]
     ]
 
     var body: some View {
@@ -991,7 +991,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                         .buttonStyle(.plain)
                         .padding(2)
                         .frame(height: barHeight)
-                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true, lighter: isOuter)
                         .accessibilityLabel("退出")
                         .accessibilityIdentifier("miniPadShortcut-Escape")
 
@@ -1029,7 +1029,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                         .buttonStyle(.plain)
                         .padding(2)
                         .frame(height: barHeight)
-                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true, lighter: isOuter)
                         .accessibilityLabel("切换窗口或桌面")
                         .accessibilityIdentifier("miniPadWindowSwitcher")
 
@@ -1043,7 +1043,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                         }
                         .padding(2)
                         .frame(height: barHeight)
-                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true, lighter: isOuter)
 
                         // 5. Four-way arrows capsule
                         HStack(spacing: 0) {
@@ -1054,14 +1054,16 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                         }
                         .padding(2)
                         .frame(height: barHeight)
-                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true, lighter: isOuter)
 
                         // 6. Quick Actions & Coding Shortcuts capsule
+                        let cmdComboWidth: CGFloat = isOuter ? 34 : (compact ? 40 : 44)
                         HStack(spacing: 0) {
                             toolbarKey("", icon: "arrow.uturn.backward", id: "Undo", label: "撤销", width: quickWideWidth) { onKey("z", ["cmd"]) }
+                            toolbarKey("⌘C", id: "Copy", label: "复制", width: cmdComboWidth) { onKey("c", ["cmd"]) }
+                            toolbarKey("⌘V", id: "Paste", label: "粘贴", width: cmdComboWidth) { onKey("v", ["cmd"]) }
                             MiniPadToolbarDivider(height: isOuter ? 18 : 22)
                             toolbarKey("⇧⇥", id: "ShiftTab", label: "切换模式", width: quickWideWidth) { onKey("tab", ["shift"]) }
-                            toolbarKey("⌃C", id: "Interrupt", label: "中断", width: quickWideWidth) { onKey("c", ["ctrl"]) }
                             MiniPadToolbarDivider(height: isOuter ? 18 : 22)
                             toolbarKey("/", id: "Slash", label: "斜杠", width: quickNarrowWidth) { onKey("/", []) }
                             toolbarKey("@", id: "At", label: "艾特", width: quickNarrowWidth) { onKey("2", ["shift"]) }
@@ -1070,7 +1072,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                         }
                         .padding(2)
                         .frame(height: barHeight)
-                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true)
+                        .miniPadToolbarGlass(Capsule(), elevated: false, interactive: true, lighter: isOuter)
                     }
                     .padding(.trailing, pinnedRightWidth + fadeWidth + 10)
                 }
@@ -1126,7 +1128,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .miniPadToolbarGlass(Circle(), elevated: true, interactive: true)
+                    .miniPadToolbarGlass(Circle(), elevated: true, interactive: true, lighter: isOuter)
                     .accessibilityLabel(trackpad ? "切换到键盘" : "切换到触控板")
                     .accessibilityIdentifier("miniPadInputMode")
 
@@ -1143,7 +1145,7 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .miniPadToolbarGlass(Circle(), elevated: true, interactive: true)
+                    .miniPadToolbarGlass(Circle(), elevated: true, interactive: true, lighter: isOuter)
                     .accessibilityLabel("收起键盘面板")
                     .accessibilityIdentifier("miniPadCollapsePanel")
 
@@ -1181,6 +1183,8 @@ private struct MiniPadYoseiTwoLayerToolbar: View {
                 } else {
                     Text(verbatim: title)
                         .font(.system(size: keyFontSize, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
             .foregroundStyle(.white)

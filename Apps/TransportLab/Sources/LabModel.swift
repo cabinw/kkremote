@@ -209,6 +209,13 @@ final class LabModel: ObservableObject {
     @Published private(set) var remoteVoiceLevel: Double = 0
     @Published private(set) var remoteVoiceError: String? = nil
     @Published private(set) var hostVoiceActive = false
+    @Published var desktopAudioEnabled: Bool = true {
+        didSet {
+            #if os(iOS)
+            desktopAudioPlayer.setMuted(!desktopAudioEnabled)
+            #endif
+        }
+    }
     #if os(macOS)
     private let windowCatalog = HostWindowCatalog()
     private let wallpaperProvider = HostWallpaperProvider()
@@ -224,6 +231,7 @@ final class LabModel: ObservableObject {
     private let hostVoiceSession = MacHostVoiceSession()
     private var willTerminateObserver: NSObjectProtocol?
     #elseif os(iOS)
+    private let desktopAudioPlayer = IOSDesktopAudioPlayer()
     private var voiceInputEngine: IOSVoiceInputEngine?
     private var voiceOperationTask: Task<Void, Never>?
     private var isStartingVoice = false
@@ -474,6 +482,7 @@ final class LabModel: ObservableObject {
             expectedWindowProcessID: isHost ? selectedRemoteWindow?.processID : nil,
             nativeWindowPixels:isHost && enablesWindowLayout, windowViewport:isHost ? pendingWindowViewport:nil,
             requiresNativeClientPixels:isHost && nativeWorkspaceDisplayID != nil,
+            capturesDesktopAudio: isHost,
             hdr: activeHDR, sdrReceiver: sdrReceiver,
             traceDirectory: frameTraceDirectory)
         self.engine = engine
@@ -482,6 +491,14 @@ final class LabModel: ObservableObject {
             let voiceSession = self.hostVoiceSession
             engine.onVoiceAudioData = { data in
                 voiceSession.receiveAudioPacket(data)
+            }
+        }
+        #elseif os(iOS)
+        if !isHost {
+            let player = self.desktopAudioPlayer
+            player.start(muted: !desktopAudioEnabled, suspendedForVoice: remoteVoiceActive || isStartingVoice)
+            engine.onDesktopAudioData = { [weak player] data in
+                player?.receivePacket(data)
             }
         }
         #endif
@@ -837,6 +854,8 @@ final class LabModel: ObservableObject {
         #if os(macOS)
         previewCapture?.cancel(); previewCapture = nil
         cursorMonitorTask?.cancel(); cursorMonitorTask = nil
+        #elseif os(iOS)
+        desktopAudioPlayer.stop()
         #endif
         miniPadPreview = nil
         resetControl()
@@ -1791,11 +1810,15 @@ final class LabModel: ObservableObject {
                 }
             }
             do {
+                desktopAudioPlayer.setSuspendedForVoice(true)
                 try await voiceEngine.start()
                 guard !Task.isCancelled, self.generation == token, self.running, self.engine != nil else {
                     voiceEngine.stop()
                     if self.voiceInputEngine === voiceEngine {
                         self.voiceInputEngine = nil
+                    }
+                    if self.running {
+                        self.desktopAudioPlayer.setSuspendedForVoice(false)
                     }
                     return
                 }
@@ -1813,10 +1836,16 @@ final class LabModel: ObservableObject {
                 if self.voiceInputEngine === voiceEngine {
                     self.voiceInputEngine = nil
                 }
+                if self.running {
+                    self.desktopAudioPlayer.setSuspendedForVoice(false)
+                }
             } catch {
                 voiceEngine.stop()
                 if self.voiceInputEngine === voiceEngine {
                     self.voiceInputEngine = nil
+                }
+                if self.running {
+                    self.desktopAudioPlayer.setSuspendedForVoice(false)
                 }
                 if self.generation == token {
                     self.remoteVoiceActive = false
@@ -1861,6 +1890,9 @@ final class LabModel: ObservableObject {
                 self.voiceInputEngine = nil
             }
             self.voiceOperationTask = nil
+            if self.running {
+                self.desktopAudioPlayer.setSuspendedForVoice(false)
+            }
         }
     }
 
@@ -1871,6 +1903,9 @@ final class LabModel: ObservableObject {
         voiceInputEngine?.stop()
         voiceInputEngine = nil
         remoteVoiceLevel = 0
+        if running {
+            desktopAudioPlayer.setSuspendedForVoice(false)
+        }
     }
     #endif
 
@@ -1886,6 +1921,9 @@ final class LabModel: ObservableObject {
             if Thread.isMainThread { MainActor.assumeIsolated { _=HostWindowLayout.restoreNativeWindows() } }
             else {Task { @MainActor in await HostWindowLayout.restoreNativeWindows().value }}
         }
+        #endif
+        #if os(iOS)
+        desktopAudioPlayer.stop()
         #endif
         resetControl();windowControlSupported=false;directKeyboardSupported=false;miniPadControlSupported=false
         voiceInputSupported = false; voiceMicInstalledOnHost = nil; hostVoiceActive = false

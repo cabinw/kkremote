@@ -47,6 +47,7 @@ struct MiniPadSessionPanel: View {
     let isLandscapeDesktop: Bool
     var desktopDisplaySizeText: String? = nil
     @Binding var fastResumeEnabled: Bool
+    @Binding var desktopAudioEnabled: Bool
     var fastResumeTTLMinutes: Int = 10
     let onSwitchSource: () -> Void
     let onDictate: () -> Void
@@ -76,6 +77,8 @@ struct MiniPadSessionPanel: View {
             sourceRow
             divider
             fastResumeRow
+            divider
+            desktopAudioRow
             actionGrid
             Text("断开只结束串流，不会锁定 Mac")
                 .font(.system(size: 12))
@@ -183,6 +186,24 @@ struct MiniPadSessionPanel: View {
                 .labelsHidden()
                 .tint(.green)
                 .accessibilityIdentifier("miniPadFastResumeToggle")
+        }
+        .padding(.vertical, 9)
+    }
+
+    private var desktopAudioRow: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("桌面声音")
+                    .font(.system(size: 13))
+                Text("将 Mac 系统声音传到当前设备")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.65))
+            }
+            Spacer(minLength: 8)
+            Toggle("桌面声音", isOn: $desktopAudioEnabled)
+                .labelsHidden()
+                .tint(.green)
+                .accessibilityIdentifier("miniPadDesktopAudioToggle")
         }
         .padding(.vertical, 9)
     }

@@ -29,9 +29,13 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
     private let nativeWindowPixels: Bool
     private let viewport: WindowViewport?
     private let requiresNativeClientPixels:Bool
+    private let capturesAudio: Bool
+    private let onAudioPacket: ((Data) -> Void)?
     private var pixelConverter: WindowTextPixelConverter?
     private let onFailure: (String) -> Void
     private let queue = DispatchQueue(label: "kkremote.window-capture", qos: .userInteractive)
+    private let audioQueue = DispatchQueue(label: "kkremote.window-audio", qos: .userInteractive)
+    private let audioPacker = MacDesktopAudioPacker()
     // SCStreamConfiguration.backgroundColor is unowned; retain it for the stream lifetime.
     private let backgroundColor = CGColor(gray: 0, alpha: 1)
     private let lock = NSLock()
@@ -54,11 +58,13 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
     private let trace: FrameTrace?
     private var callbackID: UInt64 = 0
 
-    init(source: RTCVideoSource, preset: LabPreset, windowID: UInt32, displayID: UInt32? = nil, expectedProcessID: Int32? = nil, hdr: Bool = false, nativeWindowPixels: Bool = false, viewport: WindowViewport? = nil, requiresNativeClientPixels:Bool = false, trace: FrameTrace? = nil, onFailure: @escaping (String) -> Void) {
+    init(source: RTCVideoSource, preset: LabPreset, windowID: UInt32, displayID: UInt32? = nil, expectedProcessID: Int32? = nil, hdr: Bool = false, nativeWindowPixels: Bool = false, viewport: WindowViewport? = nil, requiresNativeClientPixels:Bool = false, capturesAudio: Bool = false, onAudioPacket: ((Data) -> Void)? = nil, trace: FrameTrace? = nil, onFailure: @escaping (String) -> Void) {
         self.nativeWindowPixels = nativeWindowPixels
         self.displayID = displayID
         self.viewport=viewport
         self.requiresNativeClientPixels=requiresNativeClientPixels
+        self.capturesAudio = capturesAudio
+        self.onAudioPacket = onAudioPacket
         self.trace = trace
         self.source = source; self.preset = preset; self.windowID = windowID; self.hdr = hdr; self.onFailure = onFailure; self.expectedProcessID = expectedProcessID
         capturer = RTCVideoCapturer(delegate: source)
@@ -104,7 +110,12 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
                 config.pixelFormat = self.hdr ? HDRFormat.pixelFormat : kCVPixelFormatType_32BGRA
                 config.queueDepth = Self.diagnosticQueueDepth
                 config.showsCursor = false; config.showMouseClicks = false
-                config.capturesAudio = false; config.captureMicrophone = false
+                config.capturesAudio = self.capturesAudio; config.captureMicrophone = false
+                if self.capturesAudio {
+                    config.excludesCurrentProcessAudio = true
+                    config.sampleRate = DesktopAudioConstants.defaultSampleRate
+                    config.channelCount = DesktopAudioConstants.defaultChannelCount
+                }
                 config.ignoreShadowsSingleWindow = true
                 config.ignoreGlobalClipSingleWindow = true
                 config.preservesAspectRatio = true; config.scalesToFit = true
@@ -143,6 +154,13 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
                 self.configureMetrics(filter)
                 let stream = SCStream(filter: filter, configuration: config, delegate: self)
                 try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.queue)
+                if self.capturesAudio {
+                    do {
+                        try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: self.audioQueue)
+                    } catch {
+                        NSLog("[DesktopAudio] addStreamOutput(.audio) failed: %@", error.localizedDescription)
+                    }
+                }
                 self.stream = stream
                 self.setAccepting(true)
                 try await stream.startCapture()
@@ -201,6 +219,7 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
     func stop() {
         guard !stopped else { return }
         stopped = true; setAccepting(false)
+        audioQueue.async { [audioPacker] in audioPacker.reset() }
         if let stream {
             self.stream = nil
             Task { try? await stream.stopCapture() }
@@ -224,6 +243,14 @@ final class WindowCaptureSource: NSObject, LabVideoSource, SCStreamOutput, SCStr
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        if type == .audio {
+            lock.lock()
+            let active = accepting
+            lock.unlock()
+            guard active, let onAudioPacket else { return }
+            audioPacker.process(sampleBuffer: sampleBuffer, emit: onAudioPacket)
+            return
+        }
         guard type == .screen else { return }
         let callbackAt = DispatchTime.now().uptimeNanoseconds
         lock.lock(); defer { lock.unlock() }

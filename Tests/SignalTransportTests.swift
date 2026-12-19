@@ -148,6 +148,113 @@ enum SignalTransportTests {
         print("PASS: authenticated takeover and wrong-key protection with keepListenerAlive")
     }
 
+    static func testDesktopAudioPacketAndRingBuffer() throws {
+        // Stereo packet round trip
+        let stereoSamples: [Int16] = [1000, -1000, 2000, -2000, 3000, -3000]
+        let stereoEncoded = DesktopAudioPacket.encode(interleavedInt16: stereoSamples, channels: 2, sampleRate: 48_000, sequence: 42)
+        guard let stereoDecoded = DesktopAudioPacket.decode(stereoEncoded) else {
+            require(false, "valid stereo desktop audio packet decodes")
+            return
+        }
+        require(stereoDecoded.channels == 2 && stereoDecoded.sampleRate == 48_000 && stereoDecoded.sequence == 42,
+                "stereo packet metadata preserved")
+        require(stereoDecoded.pcm16Data.count == stereoSamples.count * 2, "stereo payload size preserved")
+
+        // Mono packet round trip
+        let monoSamples: [Int16] = [4096, -4096, 8192]
+        let monoEncoded = DesktopAudioPacket.encode(interleavedInt16: monoSamples, channels: 1, sampleRate: 24_000, sequence: 7)
+        guard let monoDecoded = DesktopAudioPacket.decode(monoEncoded) else {
+            require(false, "valid mono desktop audio packet decodes")
+            return
+        }
+        require(monoDecoded.channels == 1 && monoDecoded.sampleRate == 24_000 && monoDecoded.sequence == 7,
+                "mono packet metadata preserved")
+
+        // Malformed rejection
+        require(DesktopAudioPacket.decode(Data([0x01, 0x02])) == nil, "short header rejected")
+        var badMagic = stereoEncoded; badMagic[0] = 0xFF
+        require(DesktopAudioPacket.decode(badMagic) == nil, "bad magic rejected")
+        var badVersion = stereoEncoded; badVersion[2] = 9
+        require(DesktopAudioPacket.decode(badVersion) == nil, "bad version rejected")
+        var badChannels = stereoEncoded; badChannels[3] = 3
+        require(DesktopAudioPacket.decode(badChannels) == nil, "unsupported channel count rejected")
+        var badRate = stereoEncoded; badRate[4] = 0x10; badRate[5] = 0x00; badRate[6] = 0x00; badRate[7] = 0x00
+        require(DesktopAudioPacket.decode(badRate) == nil, "invalid sample rate rejected")
+        require(DesktopAudioPacket.decode(stereoEncoded.dropLast(1)) == nil, "truncated payload rejected")
+
+        // Ring buffer prefill, fade-in, L/R separation, underrun fade-out
+        let ring = DesktopStereoPCMRingBuffer()
+        let smallFrames = [Int16](repeating: 16_384, count: 100 * 2)
+        let smallData = DesktopAudioPacket.decode(
+            DesktopAudioPacket.encode(interleavedInt16: smallFrames, channels: 2, sampleRate: 48_000, sequence: 0)
+        )!.pcm16Data
+        ring.enqueue(int16Data: smallData, channels: 2, sourceSampleRate: 48_000)
+        var outL = [Float](repeating: 1, count: 128)
+        var outR = [Float](repeating: 1, count: 128)
+        outL.withUnsafeMutableBufferPointer { lBuf in
+            outR.withUnsafeMutableBufferPointer { rBuf in
+                ring.tryPopStereoNonInterleaved(left: lBuf.baseAddress!, right: rBuf.baseAddress!, frameCount: 128)
+            }
+        }
+        require(outL.allSatisfy { $0 == 0 } && outR.allSatisfy { $0 == 0 }, "ring stays silent during prefill")
+
+        // Fill past prefill with distinct L (+0.5) / R (-0.5)
+        ring.reset()
+        var distinct = [Int16](repeating: 0, count: 2048 * 2)
+        for i in 0..<2048 {
+            distinct[i * 2] = 16_384
+            distinct[i * 2 + 1] = -16_384
+        }
+        let distinctData = DesktopAudioPacket.decode(
+            DesktopAudioPacket.encode(interleavedInt16: distinct, channels: 2, sampleRate: 48_000, sequence: 1)
+        )!.pcm16Data
+        ring.enqueue(int16Data: distinctData, channels: 2, sourceSampleRate: 48_000)
+        require(ring.queuedFrameCount == 2048, "ring stores exact stereo frame count")
+        var popL = [Float](repeating: 0, count: 256)
+        var popR = [Float](repeating: 0, count: 256)
+        popL.withUnsafeMutableBufferPointer { lBuf in
+            popR.withUnsafeMutableBufferPointer { rBuf in
+                ring.tryPopStereoNonInterleaved(left: lBuf.baseAddress!, right: rBuf.baseAddress!, frameCount: 256)
+            }
+        }
+        require(abs(popL[0]) < abs(popL[128]) && popL[128] > 0.45 && popR[128] < -0.45,
+                "ring fades in cleanly and preserves L/R separation")
+
+        // Mono duplication + resampling (24 kHz -> 48 kHz doubles frame count)
+        ring.reset()
+        let monoResample = [Int16](repeating: 8_192, count: 1_000)
+        let monoResampleData = DesktopAudioPacket.decode(
+            DesktopAudioPacket.encode(interleavedInt16: monoResample, channels: 1, sampleRate: 24_000, sequence: 2)
+        )!.pcm16Data
+        ring.enqueue(int16Data: monoResampleData, channels: 1, sourceSampleRate: 24_000, targetSampleRate: 48_000)
+        require(ring.queuedFrameCount == 2_000, "24 kHz -> 48 kHz linear resample doubles frames")
+        var monoL = [Float](repeating: 0, count: 128)
+        var monoR = [Float](repeating: 0, count: 128)
+        monoL.withUnsafeMutableBufferPointer { lBuf in
+            monoR.withUnsafeMutableBufferPointer { rBuf in
+                ring.tryPopStereoNonInterleaved(left: lBuf.baseAddress!, right: rBuf.baseAddress!, frameCount: 128)
+            }
+        }
+        require(monoL[100] > 0.2 && abs(monoL[100] - monoR[100]) < 0.001, "mono duplicates identically to L and R")
+
+        // Overflow trimming caps at maxQueuedFrames
+        let huge = [Int16](repeating: 1000, count: 4_000 * 2)
+        let hugeData = DesktopAudioPacket.decode(
+            DesktopAudioPacket.encode(interleavedInt16: huge, channels: 2, sampleRate: 48_000, sequence: 3)
+        )!.pcm16Data
+        for _ in 0..<4 {
+            ring.enqueue(int16Data: hugeData, channels: 2, sourceSampleRate: 48_000)
+        }
+        require(ring.queuedFrameCount == DesktopStereoPCMRingBuffer.maxQueuedFrames,
+                "overflow trimming caps ring depth")
+
+        // Reset clears buffer
+        ring.reset()
+        require(ring.queuedFrameCount == 0, "reset empties desktop ring buffer")
+
+        print("PASS: DesktopAudioPacket and DesktopStereoPCMRingBuffer")
+    }
+
     static func testRejectsSecondClientWhenKeepListenerAliveFalse() throws {
         let key = try SignalTransport.newPairingKey()
         let (server, port) = startListener(key: key, keepListenerAlive: false)
@@ -791,6 +898,7 @@ enum SignalTransportTests {
         try runPair(wrongKey: false)
         try runPair(wrongKey: false, shortCode: true)
         try runPair(wrongKey: true)
+        try testDesktopAudioPacketAndRingBuffer()
         try testAuthenticatedReconnectTakeover()
         try testRejectsSecondClientWhenKeepListenerAliveFalse()
         print("SIGNAL_TESTS_PASSED")

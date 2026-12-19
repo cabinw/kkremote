@@ -28,13 +28,44 @@ extension View {
     }
 
     @ViewBuilder
-    func miniPadToolbarGlass<S: InsettableShape>(_ shape: S, elevated: Bool = false, interactive: Bool = true) -> some View {
+    func miniPadOuterRailGlass<S: InsettableShape>(_ shape: S, interactive: Bool = true) -> some View {
+        let rim = shape.strokeBorder(
+            LinearGradient(
+                colors: [
+                    .white.opacity(0.55),
+                    .white.opacity(0.16),
+                    .white.opacity(0.32)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            ),
+            lineWidth: 0.7
+        )
+        if #available(iOS 26, *) {
+            let style = Glass.clear.tint(.white.opacity(0.08))
+            glassEffect(interactive ? style.interactive() : style, in: shape)
+                .overlay(rim.allowsHitTesting(false))
+        } else {
+            background(shape.fill(Color.white.opacity(0.10)))
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(rim.allowsHitTesting(false))
+        }
+    }
+
+    @ViewBuilder
+    func miniPadToolbarGlass<S: InsettableShape>(_ shape: S, elevated: Bool = false, interactive: Bool = true, lighter: Bool = false) -> some View {
+        let tintOpacity = lighter
+            ? (elevated ? 0.13 : 0.06)
+            : (elevated ? 0.20 : 0.11)
+        let fallbackOpacity = lighter
+            ? (elevated ? 0.18 : 0.10)
+            : (elevated ? 0.26 : 0.16)
         let sheen = shape.fill(
             LinearGradient(
                 colors: [
-                    .white.opacity(elevated ? 0.22 : 0.14),
+                    .white.opacity(elevated ? (lighter ? 0.15 : 0.22) : (lighter ? 0.09 : 0.14)),
                     .white.opacity(0.02),
-                    .white.opacity(elevated ? 0.10 : 0.06)
+                    .white.opacity(elevated ? (lighter ? 0.07 : 0.10) : (lighter ? 0.04 : 0.06))
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -53,7 +84,7 @@ extension View {
             lineWidth: elevated ? 0.9 : 0.7
         )
         if #available(iOS 26, *) {
-            let style = Glass.regular.tint(.white.opacity(elevated ? 0.20 : 0.11))
+            let style = Glass.regular.tint(.white.opacity(tintOpacity))
             glassEffect(interactive ? style.interactive() : style, in: shape)
                 .overlay(sheen.allowsHitTesting(false))
                 .overlay(rim.allowsHitTesting(false))
@@ -70,7 +101,7 @@ extension View {
                     y: elevated ? 1 : 0
                 )
         } else {
-            background(shape.fill(Color.white.opacity(elevated ? 0.26 : 0.16)))
+            background(shape.fill(Color.white.opacity(fallbackOpacity)))
                 .background(.ultraThinMaterial, in: shape)
                 .overlay(sheen.allowsHitTesting(false))
                 .overlay(rim.allowsHitTesting(false))

@@ -133,7 +133,7 @@ struct MiniPadTrackpadTests {
         check(m.end([1], at: 1.9), [])
         check(m.begin([left], at: 2), [])
         check(m.begin([right], at: 2.1), [])
-        check(m.end([1, 2], at: 2.2), [])
+        check(m.end([1, 2], at: 2.2), [.secondaryClick])
     }
 
     static func zooming() {
@@ -268,31 +268,95 @@ struct MiniPadTrackpadTests {
     }
 
     static func dragSelection() {
+        // A 0.45s pause before moving should move the pointer rather than accidentally dragging.
         var m = Machine()
-        check(m.begin([right], at: 1), [])
-        check(m.move(id: 1, to: CGPoint(x: 201, y: 100), at: 1.3), [])
-        check(m.move(id: 1, to: CGPoint(x: 210, y: 101), at: 1.4),
-              [.drag(.began, .zero), .drag(.changed, CGPoint(x: 10, y: 1))])
-        check(m.move(id: 1, to: CGPoint(x: 215, y: 99), at: 1.5), [.drag(.changed, CGPoint(x: 5, y: -2))])
-        check(m.end([1], at: 1.6), [.drag(.ended, .zero)])
+        check(m.begin([right], at: 0.1), [])
+        check(m.move(id: 1, to: CGPoint(x: 201, y: 100), at: 0.55), [])
+        check(m.move(id: 1, to: CGPoint(x: 210, y: 101), at: 0.58), [.move(CGPoint(x: 10, y: 1))])
+        check(m.end([1], at: 0.65), [])
 
+        // A true long hold (>= 0.65s) enters drag cleanly.
+        check(m.begin([right], at: 1), [])
+        check(m.move(id: 1, to: CGPoint(x: 201, y: 100), at: 1.5), [])
+        check(m.move(id: 1, to: CGPoint(x: 210, y: 101), at: 1.7),
+              [.drag(.began, .zero), .drag(.changed, CGPoint(x: 10, y: 1))])
+        check(m.move(id: 1, to: CGPoint(x: 215, y: 99), at: 1.8), [.drag(.changed, CGPoint(x: 5, y: -2))])
+        check(m.end([1], at: 1.9), [.drag(.ended, .zero)])
+
+        // Double-tap still clicks twice (does not swallow the second tap).
+        check(m.begin([right], at: 10), [])
+        check(m.end([1], at: 10.08), [.click])
+        check(m.begin([right], at: 10.20), [])
+        check(m.end([1], at: 10.26), [.click])
+
+        // Quick tap followed immediately by slide drags immediately (tap-and-a-half).
+        check(m.begin([right], at: 12), [])
+        check(m.end([1], at: 12.08), [.click])
+        check(m.begin([right], at: 12.22), [])
+        check(m.move(id: 1, to: CGPoint(x: 212, y: 100), at: 12.28),
+              [.drag(.began, .zero), .drag(.changed, CGPoint(x: 12, y: 0))])
+        check(m.end([1], at: 12.40), [.drag(.ended, .zero)])
+
+        // Teardown releases active drags properly.
         for teardown in 0..<3 {
-            check(m.begin([right], at: 2), [])
-            check(m.move(id: 1, to: CGPoint(x: 210, y: 100), at: 2.4),
+            check(m.begin([right], at: 20), [])
+            check(m.move(id: 1, to: CGPoint(x: 210, y: 100), at: 20.7),
                   [.drag(.began, .zero), .drag(.changed, CGPoint(x: 10, y: 0))])
             let released: [Action]
             switch teardown {
-            case 0: released = m.end([1], at: 2.5, cancelled: true)
+            case 0: released = m.end([1], at: 20.8, cancelled: true)
             case 1: released = m.cancelAll()
-            default: released = m.begin([left], at: 2.5)
+            default: released = m.begin([left], at: 20.8)
             }
             check(released, [.drag(.cancelled, .zero)])
             if teardown == 2 {
-                check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 2.55), [.zoom(2)])
+                check(m.move(id: left.id, to: CGPoint(x: 30, y: -40), at: 20.85), [.zoom(2)])
             }
-            check(m.end([1, 2], at: 2.6), [])
+            check(m.end([1, 2], at: 20.9), [])
             check(m.cancelAll(), [])
         }
+
+        // Post-chord surviving finger must never accidentally enter drag even after >= 0.65s.
+        check(m.begin([left], at: 30), [])
+        check(m.begin([right], at: 30.1), [])
+        check(m.move(id: right.id, to: CGPoint(x: 215, y: 110), at: 30.2), [.scroll(CGPoint(x: 15, y: 10))])
+        check(m.end([left.id], at: 30.3), [.scrollEnd])
+        check(m.move(id: right.id, to: CGPoint(x: 230, y: 115), at: 31.2), [.move(CGPoint(x: 15, y: 5))])
+        check(m.end([right.id], at: 31.3), [])
+    }
+
+    static func secondaryClickGestures() {
+        var m = Machine()
+        // 1. Hold left + tap right (single and repeated without lifting left)
+        check(m.begin([left], at: 1), [])
+        check(m.begin([right], at: 1.2), [])
+        check(m.end([right.id], at: 1.3), [.secondaryClick])
+        check(m.begin([right], at: 1.5), [])
+        check(m.end([right.id], at: 1.6), [.secondaryClick])
+        check(m.end([left.id], at: 1.8), [])
+
+        // 2. Simultaneous left + right tap
+        check(m.begin([left, right], at: 3), [])
+        check(m.end([left.id, right.id], at: 3.12), [.secondaryClick])
+
+        // 3. Two-finger tap on right primary pad emits exactly once
+        let right2 = Machine.Contact(id: 99, zone: .primary, position: CGPoint(x: 240, y: 105))
+        check(m.begin([right], at: 4), [])
+        check(m.begin([right2], at: 4.04), [])
+        check(m.end([right.id], at: 4.12), [.secondaryClick])
+        check(m.end([right2.id], at: 4.14), [])
+
+        // 4. Two-finger movement > 10 pt on right primary pad suppresses secondary click
+        check(m.begin([right], at: 5), [])
+        check(m.begin([right2], at: 5.03), [])
+        check(m.move(id: right2.id, to: CGPoint(x: 255, y: 105), at: 5.08), [])
+        check(m.end([right.id, right2.id], at: 5.14), [])
+
+        // 5. Slow hold >= 0.35s does not emit secondary click
+        check(m.begin([left], at: 6), [])
+        check(m.begin([right], at: 6.1), [])
+        check(m.end([right.id], at: 6.5), [])
+        check(m.end([left.id], at: 6.6), [])
     }
 
     static func ambiguousTouches() {
@@ -304,7 +368,7 @@ struct MiniPadTrackpadTests {
         check(m.end([1, 4], at: 1.2), [])
         check(m.begin([right], at: 3), [])
         check(m.begin([extra], at: 3.1), [])
-        check(m.end([1, 3], at: 3.2), [])
+        check(m.end([1, 3], at: 3.2), [.secondaryClick])
         check(m.begin([left], at: 4), [])
         check(m.begin([right], at: 4.1), [])
         check(m.move(id: 1, to: CGPoint(x: 200, y: 108), at: 4.2), [.scroll(CGPoint(x: 0, y: 8))])
@@ -426,6 +490,7 @@ struct MiniPadTrackpadTests {
         changingAnchor()
         interruptedChord()
         dragSelection()
+        secondaryClickGestures()
         ambiguousTouches()
         zoomHandsOffToScrollWhileBothDown()
         scrollHandsOffToZoomWhileBothDown()
