@@ -114,6 +114,11 @@ struct MiniPadLayoutMetrics: Equatable {
 struct MiniPadOuterEdgeZones: Equatable {
     static let defaultLeftWidth: CGFloat = 26
     static let defaultBottomHeight: CGFloat = 42
+    static let minimumBottomExclusion: CGFloat = 28
+
+    static func recommendedBottomExclusion(safeBottom: CGFloat) -> CGFloat {
+        max(safeBottom, minimumBottomExclusion)
+    }
 
     enum Zone: Equatable {
         case leftVertical
@@ -126,17 +131,32 @@ struct MiniPadOuterEdgeZones: Equatable {
     let safeTop: CGFloat
     let leftWidth: CGFloat
     let bottomHeight: CGFloat
+    let bottomExclusion: CGFloat
 
     init(
         screenSize: CGSize,
         safeTop: CGFloat = 0,
         leftWidth: CGFloat = MiniPadOuterEdgeZones.defaultLeftWidth,
-        bottomHeight: CGFloat = MiniPadOuterEdgeZones.defaultBottomHeight
+        bottomHeight: CGFloat = MiniPadOuterEdgeZones.defaultBottomHeight,
+        bottomExclusion: CGFloat = 0
     ) {
         self.screenSize = screenSize
         self.safeTop = safeTop
         self.leftWidth = leftWidth
         self.bottomHeight = bottomHeight
+        self.bottomExclusion = max(0, bottomExclusion)
+    }
+
+    private var effectiveBottomMaxY: CGFloat {
+        max(safeTop, screenSize.height - bottomExclusion)
+    }
+
+    private var effectiveBottomHeight: CGFloat {
+        min(bottomHeight, max(0, effectiveBottomMaxY - safeTop))
+    }
+
+    private var bottomMinY: CGFloat {
+        effectiveBottomMaxY - effectiveBottomHeight
     }
 
     var leftRect: CGRect {
@@ -144,7 +164,7 @@ struct MiniPadOuterEdgeZones: Equatable {
             x: 0,
             y: safeTop,
             width: min(leftWidth, screenSize.width),
-            height: max(0, screenSize.height - safeTop - bottomHeight)
+            height: max(0, bottomMinY - safeTop)
         )
     }
 
@@ -152,18 +172,18 @@ struct MiniPadOuterEdgeZones: Equatable {
         let lw = leftRect.width
         return CGRect(
             x: lw,
-            y: max(safeTop, screenSize.height - bottomHeight),
+            y: bottomMinY,
             width: max(0, screenSize.width - lw),
-            height: min(bottomHeight, max(0, screenSize.height - safeTop))
+            height: effectiveBottomHeight
         )
     }
 
     var cornerRect: CGRect {
         CGRect(
             x: 0,
-            y: max(safeTop, screenSize.height - bottomHeight),
+            y: bottomMinY,
             width: leftRect.width,
-            height: bottomRect.height
+            height: effectiveBottomHeight
         )
     }
 

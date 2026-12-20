@@ -127,6 +127,9 @@ struct MiniPadWorkspace<Video: View>: View {
 
     private var sourceID: String { model.selectedRemoteWindow?.id ?? "" }
     private var lease: String { model.controlLease ?? "" }
+    private var outerEdgePanActive: Bool {
+        isOuterDisplay && outerCollapsed && outerEdgePanMode && showingSession
+    }
     private var minimapRefreshKey: String {
         "\(showingSession)-\(!activeCollapsed)-\(hasLiveVideoFrame)-\(sourceID)"
     }
@@ -250,6 +253,9 @@ struct MiniPadWorkspace<Video: View>: View {
                     model.updateWindowViewport(winRect.size, displayScale: Double(displayScale))
                 }
             }
+            .onChange(of: size) { _, _ in
+                windowSafeArea = Self.currentWindowSafeArea()
+            }
             .onChange(of: metrics.form) { _, nextForm in
                 windowSafeArea = Self.currentWindowSafeArea()
                 currentForm = nextForm
@@ -281,7 +287,8 @@ struct MiniPadWorkspace<Video: View>: View {
         .ignoresSafeArea(.container, edges: .all)
         .ignoresSafeArea(.keyboard)
         .statusBarHidden(true)
-        .defersSystemGestures(on: (isOuterDisplay && outerCollapsed && outerEdgePanMode && showingSession) ? [.bottom, .leading] : [])
+        .defersSystemGestures(on: outerEdgePanActive ? [.leading] : [])
+        .persistentSystemOverlays(outerEdgePanActive ? .hidden : .automatic)
         .sheet(item: $draft) { item in
             MiniPadDraftSheet(dictation: item.dictation) { value in
                 guard controllable, lease == item.lease, sourceID == item.source else { return }
@@ -545,7 +552,11 @@ struct MiniPadWorkspace<Video: View>: View {
             ZStack(alignment: .topLeading) {
                 if outerCollapsed {
                     MiniPadOuterEdgePanOverlay(
-                        zones: MiniPadOuterEdgeZones(screenSize: metrics.screenSize, safeTop: safeTop),
+                        zones: MiniPadOuterEdgeZones(
+                            screenSize: metrics.screenSize,
+                            safeTop: safeTop,
+                            bottomExclusion: MiniPadOuterEdgeZones.recommendedBottomExclusion(safeBottom: safeBottom)
+                        ),
                         enabled: outerEdgePanMode && !showingEntrance && !showingSessionPanel && !showingAllApps,
                         canPan: canPan,
                         onPan: panOuterEdge

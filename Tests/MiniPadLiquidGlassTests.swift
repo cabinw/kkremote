@@ -228,6 +228,19 @@ struct MiniPadLiquidGlassTests {
         check(MiniPadOuterEdgeZones.resolvedCornerAxis(delta: CGPoint(x: 3, y: 4)) == .leftVertical, "vertical dominant resolves to leftVertical")
         check(MiniPadOuterEdgeZones.resolvedCornerAxis(delta: CGPoint(x: 4, y: 4)) == .leftVertical, "equal delta resolves to leftVertical")
         check(MiniPadOuterEdgeZones.resolvedCornerAxis(delta: CGPoint(x: 6, y: 3)) == .bottomHorizontal, "horizontal dominant resolves to bottomHorizontal")
+
+        checkClose(MiniPadOuterEdgeZones.recommendedBottomExclusion(safeBottom: 0), 28, "recommended exclusion floor with 0 safeBottom")
+        checkClose(MiniPadOuterEdgeZones.recommendedBottomExclusion(safeBottom: 21), 28, "recommended exclusion floor with 21 safeBottom")
+        checkClose(MiniPadOuterEdgeZones.recommendedBottomExclusion(safeBottom: 34), 34, "recommended exclusion preserves larger safeBottom")
+
+        let lifted = MiniPadOuterEdgeZones(screenSize: CGSize(width: 420, height: 612), safeTop: 20, bottomExclusion: 34)
+        checkRect(lifted.leftRect, CGRect(x: 0, y: 20, width: 26, height: 516), "lifted outer leftRect")
+        checkRect(lifted.bottomRect, CGRect(x: 26, y: 536, width: 394, height: 42), "lifted outer bottomRect")
+        checkRect(lifted.cornerRect, CGRect(x: 0, y: 536, width: 26, height: 42), "lifted outer cornerRect")
+        check(lifted.zone(at: CGPoint(x: 200, y: 557)) == .bottomHorizontal, "lifted bottom strip intercepts horizontal pan")
+        check(lifted.zone(at: CGPoint(x: 10, y: 557)) == .corner, "lifted corner intercepts corner gesture")
+        check(lifted.zone(at: CGPoint(x: 200, y: 590)) == .passThrough, "Home Indicator strip passes through")
+        check(lifted.zone(at: CGPoint(x: 10, y: 590)) == .passThrough, "below lifted corner passes through")
     }
 
     static func testMinimapMath() {

@@ -37,22 +37,40 @@ struct MiniPadOuterEdgePanOverlay: View {
                 let leftActive = activeZone == .leftVertical
                 Capsule()
                     .fill(.clear)
-                    .frame(width: leftActive ? 6 : 4, height: leftActive ? 96 : 64)
+                    .frame(width: leftActive ? 6 : 4.5, height: leftActive ? 96 : 68)
                     .miniPadClearGlass(Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(leftActive ? 0.52 : 0.28), lineWidth: 0.6)
+                    )
+                    .shadow(color: .black.opacity(0.24), radius: 3, y: 1)
                     .opacity(canPan ? (leftActive ? 1.0 : 0.72) : 0.35)
                     .position(x: 9, y: zones.leftRect.midY)
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("miniPadOuterLeftPanStrip")
 
                 let bottomActive = activeZone == .bottomHorizontal
-                Capsule()
-                    .fill(.clear)
-                    .frame(width: bottomActive ? 136 : 92, height: bottomActive ? 7 : 5)
-                    .miniPadClearGlass(Capsule())
-                    .opacity(canPan ? (bottomActive ? 1.0 : 0.72) : 0.35)
-                    .position(x: zones.bottomRect.midX, y: zones.screenSize.height - 16)
-                    .allowsHitTesting(false)
-                    .accessibilityIdentifier("miniPadOuterBottomPanStrip")
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(bottomActive ? 0.85 : 0.55))
+                    Capsule()
+                        .fill(.clear)
+                        .frame(width: bottomActive ? 136 : 96, height: bottomActive ? 7 : 5.5)
+                        .miniPadClearGlass(Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(bottomActive ? 0.55 : 0.30), lineWidth: 0.6)
+                        )
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(bottomActive ? 0.85 : 0.55))
+                }
+                .shadow(color: .black.opacity(0.26), radius: 3, y: 1)
+                .opacity(canPan ? (bottomActive ? 1.0 : 0.78) : 0.35)
+                .position(x: zones.bottomRect.midX, y: zones.bottomRect.midY)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("miniPadOuterBottomPanStrip")
             }
         }
         .frame(width: zones.screenSize.width, height: zones.screenSize.height, alignment: .topLeading)
