@@ -336,7 +336,6 @@ final class HostDisplayPointer {
     let lease = UUID().uuidString
     let display: RemoteWindow
     private let drag = HostPointerDrag()
-    private let dock = MiniPadDockVisibility()
     private var clickTracker = HostClickStateTracker()
     private var active = true
     private var processing = false
@@ -352,12 +351,11 @@ final class HostDisplayPointer {
     }
 
     func setMiniPadActive(_ enabled: Bool) throws {
-        if enabled {
-            guard active, display.displayID == CGMainDisplayID(), AXIsProcessTrusted() else {
-                throw LabError.message("Desktop control has ended")
-            }
-            try dock.enter()
-        } else { dock.restore() }
+        guard enabled else { return }
+        guard active, display.displayID == CGMainDisplayID(), AXIsProcessTrusted() else {
+            throw LabError.message("Desktop control has ended")
+        }
+        // Mac Dock auto-hide on connect is intentionally disabled.
     }
 
     func invalidate() {
@@ -365,7 +363,6 @@ final class HostDisplayPointer {
         desktopFocusToken = ""
         clickTracker.reset()
         drag.cancel()
-        dock.restore()
     }
 
     @MainActor func dispatchHover(x: Double, y: Double) {
