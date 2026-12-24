@@ -63,6 +63,18 @@ final class LabModel: ObservableObject {
                 self.hostVoiceSession.forceCleanupOnDisconnect()
             }
         }
+        didWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            MainActor.assumeIsolated {
+                if self.mode == "host" && self.running && self.signal?.keepListenerAlive == true {
+                    self.signal?.ensureListenerHealthy()
+                }
+            }
+        }
         #endif
         #if os(iOS)
         let args = ProcessInfo.processInfo.arguments
@@ -87,6 +99,9 @@ final class LabModel: ObservableObject {
         #if os(macOS)
         if let willTerminateObserver {
             NotificationCenter.default.removeObserver(willTerminateObserver)
+        }
+        if let didWakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(didWakeObserver)
         }
         #endif
     }
@@ -230,6 +245,7 @@ final class LabModel: ObservableObject {
     private var cursorMonitorTask: Task<Void, Never>?
     private let hostVoiceSession = MacHostVoiceSession()
     private var willTerminateObserver: NSObjectProtocol?
+    private var didWakeObserver: NSObjectProtocol?
     #elseif os(iOS)
     private let desktopAudioPlayer = IOSDesktopAudioPlayer()
     private var voiceInputEngine: IOSVoiceInputEngine?
@@ -536,7 +552,7 @@ final class LabModel: ObservableObject {
         }
         engine.onFailure = { [weak self] value in
             guard let self, self.generation == token, self.engineGeneration == mediaToken else { return }
-            self.stop(); self.error = value; self.status = "连接已结束"
+            self.handleHostEngineFailure(reason: value)
         }
         engine.onSourceFailure = { [weak self] value in
             guard let self, self.generation == token, self.engineGeneration == mediaToken else { return }
@@ -1280,7 +1296,16 @@ final class LabModel: ObservableObject {
             guard self.generation == token,self.pendingWindowRequest == request else { return }
             if let target {
                 do { accepted=try await self.windowCatalog.current(target) }
-                catch { self.stop();self.error=error.localizedDescription;return }
+                catch {
+                    if self.mode == "host", self.signal?.keepListenerAlive == true {
+                        self.windowTimeout?.cancel(); self.pendingWindowRequest = nil; self.pendingWindowTarget = nil; self.pendingWindowViewport = nil; self.windowBusy = false
+                        self.error = error.localizedDescription
+                        self.sendWindow(WindowMessage(action: "unavailable", requestID: request, error: error.localizedDescription))
+                    } else {
+                        self.stop(); self.error = error.localizedDescription
+                    }
+                    return
+                }
             }
             #endif
             guard self.generation == token,self.pendingWindowRequest == request else { return }
@@ -1329,7 +1354,15 @@ final class LabModel: ObservableObject {
                 #if os(macOS)
                 if accepted != nil { self.sendHostWallpaperIfNeeded(force: false) }
                 #endif
-            } catch { self.stop();self.error=error.localizedDescription }
+            } catch {
+                if self.mode == "host", self.signal?.keepListenerAlive == true {
+                    self.windowTimeout?.cancel(); self.pendingWindowRequest = nil; self.pendingWindowTarget = nil; self.pendingWindowViewport = nil; self.windowBusy = false
+                    self.error = error.localizedDescription
+                    self.sendWindow(WindowMessage(action: "unavailable", requestID: request, error: error.localizedDescription))
+                } else {
+                    self.stop(); self.error = error.localizedDescription
+                }
+            }
         }
     }
 
@@ -1461,6 +1494,38 @@ final class LabModel: ObservableObject {
             }
             #endif
         }
+    }
+
+    private func handleHostEngineFailure(reason: String) {
+        guard mode == "host", signal?.keepListenerAlive == true else {
+            stop()
+            error = reason
+            status = "连接已结束"
+            return
+        }
+        error = reason
+        if hasActiveClientConnection {
+            handleHostClientDisconnected(reason: reason)
+            return
+        }
+        #if os(macOS)
+        dockCatalogMonitor?.cancel(); dockCatalogMonitor = nil
+        sentWallpaperForSession = nil
+        #endif
+        windowTimeout?.cancel(); pendingWindowRequest = nil; pendingWindowTarget = nil; pendingWindowViewport = nil; windowBusy = false
+        selectedRemoteWindow = nil; captureWindowID = nil; activeVideoSource = "none"; expectedMediaSession = nil
+        controlLease = nil
+        let token = generation
+        stopMedia { [weak self] in
+            guard let self, self.generation == token, self.running else { return }
+            #if os(macOS)
+            if self.nativeWorkspaceDisplayID != nil {
+                Task { @MainActor in await HostWindowLayout.restoreNativeWindows().value }
+            }
+            #endif
+        }
+        signal?.detachActiveConnection()
+        status = "等待连接"
     }
 
     private func handleHostClientDisconnected(reason: String) {

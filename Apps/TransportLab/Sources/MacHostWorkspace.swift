@@ -411,7 +411,7 @@ struct MacHostWorkspace: View {
         model.enablesWindowLayout = enablesWindowLayout
         model.sharesWallpaper = sharesWallpaper
         model.fastResumeRetentionMinutes = fastResumeRetentionMinutes
-        model.suspendsToStandbyOnDisconnect = fastResumeRetentionMinutes > 0
+        model.suspendsToStandbyOnDisconnect = true
         if fastResumeRetentionMinutes == 0, model.fastResumeStandbyExpiresAt != nil {
             model.clearFastResumeSession()
         }

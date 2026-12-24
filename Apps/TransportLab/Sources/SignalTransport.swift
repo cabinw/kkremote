@@ -167,7 +167,11 @@ final class SignalTransport {
     private let queue = DispatchQueue(label: "kkremote.signaling")
     private let configLock = NSLock()
     private var listener: NWListener?
+    private var listeningKey: String?
     private var listeningPort: UInt16 = 0
+    private var listenerRetryCount = 0
+    private var listenerRetryWork: DispatchWorkItem?
+    private var listenerStopped = false
     private var connection: NWConnection?
     private var pendingConnection: NWConnection?
     private var connectionWasReady = false
@@ -227,17 +231,43 @@ final class SignalTransport {
 
     func listen(key: String, port: UInt16) throws {
         let listener = try NWListener(using: Self.parameters(key: key), on: NWEndpoint.Port(rawValue: port)!)
+        queue.async { [weak self] in
+            guard let self else { listener.cancel(); return }
+            self.listenerRetryWork?.cancel()
+            self.listenerRetryWork = nil
+            self.listeningKey = key
+            self.listeningPort = port
+            self.listenerStopped = false
+            self.listenerRetryCount = 0
+            self.installListener(listener, port: port)
+        }
+    }
+
+    private func installListener(_ listener: NWListener, port: UInt16) {
         self.listener = listener
-        self.listeningPort = port
-        listener.stateUpdateHandler = { [weak self] state in
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard let self, let listener, self.listener === listener, !self.listenerStopped else { return }
             switch state {
-            case .ready: self?.status("等待连接 · TLS 端口 \(port)")
-            case .failed(let error): self?.failListener("监听失败：\(error.localizedDescription)")
-            default: break
+            case .ready:
+                self.listenerRetryCount = 0
+                self.status("等待连接 · TLS 端口 \(port)")
+            case .failed(let error):
+                if self.keepListenerAlive, let key = self.listeningKey {
+                    listener.cancel()
+                    self.listener = nil
+                    self.scheduleListenerRecovery(key: key, port: port, reason: error.localizedDescription)
+                } else {
+                    self.failListener("监听失败：\(error.localizedDescription)")
+                }
+            default:
+                break
             }
         }
-        listener.newConnectionHandler = { [weak self] connection in
-            guard let self else { connection.cancel(); return }
+        listener.newConnectionHandler = { [weak self, weak listener] connection in
+            guard let self, let listener, self.listener === listener, !self.listenerStopped else {
+                connection.cancel()
+                return
+            }
             if self.connection != nil {
                 if self.keepListenerAlive {
                     self.attachPendingTakeover(connection)
@@ -249,6 +279,55 @@ final class SignalTransport {
             self.attach(connection)
         }
         listener.start(queue: queue)
+    }
+
+    private func scheduleListenerRecovery(key: String, port: UInt16, reason: String) {
+        listenerRetryWork?.cancel()
+        listenerRetryCount += 1
+        if listenerRetryCount > 6 {
+            failListener("监听失败（重试已达上限）：\(reason)")
+            return
+        }
+        status("监听中断，正在自动恢复端口 \(port)…")
+        let delay = min(5.0, 1.5 * Double(listenerRetryCount))
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.listenerStopped, self.keepListenerAlive,
+                  self.listener == nil, self.listeningKey == key, self.listeningPort == port else { return }
+            do {
+                let recreated = try NWListener(using: Self.parameters(key: key), on: NWEndpoint.Port(rawValue: port)!)
+                self.installListener(recreated, port: port)
+            } catch {
+                self.scheduleListenerRecovery(key: key, port: port, reason: error.localizedDescription)
+            }
+        }
+        listenerRetryWork = work
+        queue.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    func ensureListenerHealthy() {
+        queue.async { [weak self] in
+            guard let self, !self.listenerStopped, self.keepListenerAlive,
+                  self.listeningPort > 0, let key = self.listeningKey else { return }
+            if let existing = self.listener {
+                switch existing.state {
+                case .failed, .cancelled:
+                    existing.cancel()
+                    self.listener = nil
+                default:
+                    return
+                }
+            }
+            self.listenerRetryWork?.cancel()
+            self.listenerRetryWork = nil
+            self.listenerRetryCount = 0
+            let port = self.listeningPort
+            do {
+                let recreated = try NWListener(using: Self.parameters(key: key), on: NWEndpoint.Port(rawValue: port)!)
+                self.installListener(recreated, port: port)
+            } catch {
+                self.scheduleListenerRecovery(key: key, port: port, reason: error.localizedDescription)
+            }
+        }
     }
 
     func connect(host: String, key: String, port: UInt16) throws {
@@ -399,6 +478,9 @@ final class SignalTransport {
 
     func stop() {
         queue.async {
+            self.listenerStopped = true
+            self.listenerRetryWork?.cancel(); self.listenerRetryWork = nil
+            self.listeningKey = nil; self.listenerRetryCount = 0
             self.listener?.cancel(); self.listener = nil
             self.pendingConnection?.cancel(); self.pendingConnection = nil
             self.connection?.cancel(); self.connection = nil

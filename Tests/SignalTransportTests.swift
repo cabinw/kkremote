@@ -255,6 +255,29 @@ enum SignalTransportTests {
         print("PASS: DesktopAudioPacket and DesktopStereoPCMRingBuffer")
     }
 
+    static func testListenerHealthCheckAcceptsReconnect() throws {
+        let key = try SignalTransport.newPairingKey()
+        let (server, port) = startListener(key: key, keepListenerAlive: true)
+        defer { server.stop() }
+
+        server.ensureListenerHealthy()
+
+        let client = SignalTransport()
+        defer { client.stop() }
+        var serverMessages: [SignalMessage] = []
+        server.onMessage = { serverMessages.append($0) }
+
+        var clientReady = false, clientFailed = false
+        client.onReady = { clientReady = true }
+        client.onFailure = { _ in clientFailed = true }
+        try client.connect(host: "127.0.0.1", key: key, port: port)
+        require(wait { clientReady } && !clientFailed, "client connects after ensureListenerHealthy()")
+        client.send(SignalMessage(type: "candidate", session: "health", candidate: "after-check"))
+        require(wait { serverMessages.count == 1 } && serverMessages[0].candidate == "after-check",
+                "listener continues forwarding messages after health check")
+        print("PASS: ensureListenerHealthy keeps persistent listener accepting connections")
+    }
+
     static func testRejectsSecondClientWhenKeepListenerAliveFalse() throws {
         let key = try SignalTransport.newPairingKey()
         let (server, port) = startListener(key: key, keepListenerAlive: false)
@@ -900,6 +923,7 @@ enum SignalTransportTests {
         try runPair(wrongKey: true)
         try testDesktopAudioPacketAndRingBuffer()
         try testAuthenticatedReconnectTakeover()
+        try testListenerHealthCheckAcceptsReconnect()
         try testRejectsSecondClientWhenKeepListenerAliveFalse()
         print("SIGNAL_TESTS_PASSED")
     }
